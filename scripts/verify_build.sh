@@ -85,8 +85,8 @@ echo ""
 
 cd "$PROJECT_ROOT"
 
-# Run tauri build (release mode, deb target)
-npx tauri build --target x86_64-unknown-linux-gnu 2>&1
+# Run tauri build (release mode, deb target) using cargo-installed tauri-cli
+cargo tauri build --bundles deb 2>&1
 
 echo ""
 DEB_FILE=$(find "$PROJECT_ROOT/src-tauri/target/release/bundle/deb/" -name "*.deb" 2>/dev/null | head -n 1)

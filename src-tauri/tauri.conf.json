@@ -31,7 +31,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "category": "Office",
+    "category": "Productivity",
     "shortDescription": "Visualizador e Editor Markdown leve com estilo Nano e tema Dracula",
     "longDescription": "Markdowsando é um editor e visualizador de Markdown para Linux com split screen vertical, suporte a KaTeX/LaTeX, Mermaid, GitHub Flavored Markdown, atalhos estilo GNU Nano e tema Dracula fixo.",
     "linux": {
