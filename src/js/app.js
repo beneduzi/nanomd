@@ -333,17 +333,19 @@ function jumpToMatch() {
 
 async function handleExit() {
   if (state.isModified) {
-    // Show a simple confirm in the statusbar area
     const confirmed = confirm(
       `O arquivo "${state.currentFileName || 'Sem arquivo'}" tem alterações não salvas.\nSair mesmo assim?`
     );
     if (!confirmed) return;
   }
   if (typeof window.__TAURI__ !== 'undefined') {
-    await window.__TAURI__.core.invoke('plugin:window|close');
-    window.__TAURI__.core.invoke('plugin:process|exit', { code: 0 }).catch(() => {
+    try {
+      // Tauri v2: close the current window
+      const { getCurrentWindow } = window.__TAURI__.window;
+      await getCurrentWindow().close();
+    } catch (_) {
       window.close();
-    });
+    }
   } else {
     window.close();
   }
