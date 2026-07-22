@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Markdowsando — Visualizador e Editor Markdown para Linux com tema Dracula, atalhos GNU Nano, KaTeX e Mermaid" />
+  <meta name="theme-color" content="#282a36" />
+  <title>Markdowsando</title>
+
+  <!-- ── Styles (loaded before JS to avoid FOUC) ── -->
+  <link rel="stylesheet" href="styles/dracula.css" />
+  <link rel="stylesheet" href="styles/main.css" />
+  <link rel="stylesheet" href="js/vendor/katex/katex.min.css" />
+</head>
+<body>
+
+  <!-- App root — populated by app.js buildUI() -->
+  <div id="app-root"></div>
+
+  <!-- ── Vendor Libraries (bundled locally — 100% offline) ── -->
+  <!-- marked.js: GitHub Flavored Markdown parser -->
+  <script src="js/vendor/marked.min.js"></script>
+  <!-- KaTeX: LaTeX math renderer -->
+  <script src="js/vendor/katex/katex.min.js"></script>
+  <!-- Mermaid: diagram renderer -->
+  <script src="js/vendor/mermaid.min.js"></script>
+
+  <!-- ── Application (ES Modules) ── -->
+  <script type="module" src="js/app.js"></script>
+
+</body>
+</html>
