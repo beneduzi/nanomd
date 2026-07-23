@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ═══════════════════════════════════════════════════════════════
-# Markdowsando — Build Verification Script
+# NanoMD — Build Verification Script
 # Fases:
 #   1. Testes unitários Rust (cargo test)
 #   2. Integridade dos arquivos frontend
@@ -25,7 +25,7 @@ warn() { echo -e "${YELLOW}⚠${NC} $1"; }
 
 echo ""
 echo -e "${CYAN}══════════════════════════════════════════════${NC}"
-echo -e "${CYAN}  Markdowsando — Script de Verificação de Build${NC}"
+echo -e "${CYAN}  NanoMD — Script de Verificação de Build${NC}"
 echo -e "${CYAN}══════════════════════════════════════════════${NC}"
 echo ""
 
@@ -106,7 +106,7 @@ if [ -n "$DEB_FILE" ] && [ -f "$DEB_FILE" ]; then
   echo "  dpkg -i \"$DEB_FILE\""
   echo ""
   echo "Para executar diretamente:"
-  BINARY="$PROJECT_ROOT/src-tauri/target/release/markdowsando"
+  BINARY="$PROJECT_ROOT/src-tauri/target/release/nanomd"
   if [ -f "$BINARY" ]; then
     echo "  $BINARY /caminho/para/arquivo.md"
   fi

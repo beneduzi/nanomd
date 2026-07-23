@@ -1,4 +1,4 @@
-// Markdowsando - File commands module
+// NanoMD - File commands module
 // All IPC commands exposed to the frontend
 
 use std::env;
@@ -47,6 +47,55 @@ pub fn file_info(path: String) -> Result<(String, String), String> {
     Ok((full, basename))
 }
 
+/// Returns all CLI arguments passed (except switches).
+#[tauri::command]
+pub fn get_cli_args() -> Vec<String> {
+    let args: Vec<String> = env::args().collect();
+    let mut files = Vec::new();
+    for arg in args.into_iter().skip(1) {
+        if !arg.starts_with('-') {
+            let path = PathBuf::from(&arg);
+            if path.exists() {
+                if let Ok(abs_path) = fs::canonicalize(&path) {
+                    files.push(abs_path.to_string_lossy().to_string());
+                } else {
+                    files.push(path.to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    files
+}
+
+/// Lists all .md/.markdown files in a directory.
+#[tauri::command]
+pub fn list_directory_md_files(path: String) -> Result<Vec<(String, String)>, String> {
+    let dir = PathBuf::from(&path);
+    if !dir.is_dir() {
+        return Err("Não é um diretório".to_string());
+    }
+    
+    let mut files = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() {
+                if let Some(ext) = path.extension() {
+                    let ext_str = ext.to_string_lossy().to_lowercase();
+                    if ext_str == "md" || ext_str == "markdown" {
+                        let full_path = path.to_string_lossy().to_string();
+                        let file_name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+                        files.push((full_path, file_name));
+                    }
+                }
+            }
+        }
+    }
+    
+    files.sort_by(|a, b| a.1.cmp(&b.1));
+    Ok(files)
+}
+
 // ── Tests ──────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -55,14 +104,14 @@ mod tests {
 
     #[test]
     fn test_read_file_content_not_found() {
-        let result = read_file_content("/tmp/__markdowsando_nonexistent_xyz.md".to_string());
+        let result = read_file_content("/tmp/__nanomd_nonexistent_xyz.md".to_string());
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("Erro ao ler"));
     }
 
     #[test]
     fn test_save_and_read_file_content() {
-        let path = "/tmp/markdowsando_test_phase2.md".to_string();
+        let path = "/tmp/nanomd_test_phase2.md".to_string();
         let content = "# Fase 2 Test\n\nConteúdo UTF-8: áéíóú ñ 中文 🦀".to_string();
 
         let save_result = save_file_content(path.clone(), content.clone());
@@ -77,7 +126,7 @@ mod tests {
 
     #[test]
     fn test_save_creates_new_file() {
-        let path = "/tmp/markdowsando_new_file_test.md".to_string();
+        let path = "/tmp/nanomd_new_file_test.md".to_string();
         let _ = fs::remove_file(&path);
 
         let result = save_file_content(path.clone(), "Novo arquivo".to_string());
@@ -97,7 +146,7 @@ mod tests {
 
     #[test]
     fn test_file_info_nonexistent() {
-        let result = file_info("/tmp/__markdowsando_no_such_dir__".to_string());
+        let result = file_info("/tmp/__nanomd_no_such_dir__".to_string());
         assert!(result.is_err());
     }
 }

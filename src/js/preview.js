@@ -62,20 +62,27 @@ export function initPreview(container) {
  * Prevents excessive rendering while the user is typing.
  * @param {string} rawText
  */
-export function scheduleRender(rawText) {
+/**
+ * Schedule a debounced render of the given markdown text.
+ * Prevents excessive rendering while the user is typing.
+ * @param {string} rawText
+ * @param {string} currentFilePath
+ */
+export function scheduleRender(rawText, currentFilePath) {
   clearTimeout(renderTimeout);
-  renderTimeout = setTimeout(() => render(rawText), DEBOUNCE_MS);
+  renderTimeout = setTimeout(() => render(rawText, currentFilePath), DEBOUNCE_MS);
 }
 
 /**
  * Immediately render the given markdown text.
  * @param {string} rawText
+ * @param {string} currentFilePath
  */
-export function render(rawText) {
+export function render(rawText, currentFilePath) {
   if (!previewContainer) return;
 
   try {
-    const html = pipeline(rawText);
+    const html = pipeline(rawText, currentFilePath);
     previewContainer.innerHTML = html;
 
     // Post-render: run Mermaid on any injected .mermaid divs
@@ -96,9 +103,10 @@ export function render(rawText) {
  * 2. Parse Markdown with marked.js (GFM)
  * 3. Post-process: render KaTeX from protected placeholders
  * @param {string} rawText
+ * @param {string} currentFilePath
  * @returns {string} Final HTML
  */
-function pipeline(rawText) {
+function pipeline(rawText, currentFilePath) {
   // ── Step 1: Extract and protect math expressions ──
   const mathStore = [];
 
@@ -115,6 +123,13 @@ function pipeline(rawText) {
     mathStore.push({ type: 'inline', math });
     return `KATEX_PLACEHOLDER_${idx}_END`;
   });
+
+  // ── Step 1.5: Replace page break markers ──
+  // Pre-render: convert standard page break comments into divs
+  text = text.replace(/<!--\s*page-break\s*-->/gi, '<div class="page-break page-break-marker"></div>');
+  text = text.replace(/<div class="page-break"><\/div>/gi, '<div class="page-break page-break-marker"></div>');
+  text = text.replace(/\\newpage\b/gi, '<div class="page-break page-break-marker"></div>');
+  text = text.replace(/\\pagebreak\b/gi, '<div class="page-break page-break-marker"></div>');
 
   // ── Step 2: Parse Markdown → HTML ──
   let html;
@@ -142,7 +157,6 @@ function pipeline(rawText) {
   });
 
   // ── Step 4: Replace mermaid code blocks with placeholder divs ──
-  // marked.js renders ```mermaid as <pre><code class="language-mermaid">...</code></pre>
   html = html.replace(
     /<pre><code class="language-mermaid">([\s\S]+?)<\/code><\/pre>/gi,
     (match, code) => {
@@ -151,7 +165,67 @@ function pipeline(rawText) {
     }
   );
 
+  // ── Step 5: Resolve relative & absolute image paths for Webview ──
+  if (currentFilePath) {
+    html = html.replace(/<img\s+([^>]*?)src="([^"]+?)"/gi, (match, attrs, src) => {
+      let resolvedSrc = src;
+      if (!src.match(/^(https?:\/\/|data:|file:\/\/)/)) {
+        resolvedSrc = resolveRelativePath(currentFilePath, src);
+      }
+      
+      if (typeof window.__TAURI__ !== 'undefined' && (resolvedSrc.startsWith('/') || resolvedSrc.startsWith('file://'))) {
+        try {
+          const pathForTauri = resolvedSrc.startsWith('file://') ? resolvedSrc.substring(7) : resolvedSrc;
+          if (window.__TAURI__.core && typeof window.__TAURI__.core.convertFileSrc === 'function') {
+            resolvedSrc = window.__TAURI__.core.convertFileSrc(pathForTauri);
+          } else if (typeof window.__TAURI__.convertFileSrc === 'function') {
+            resolvedSrc = window.__TAURI__.convertFileSrc(pathForTauri);
+          } else if (window.__TAURI__.primitives && typeof window.__TAURI__.primitives.convertFileSrc === 'function') {
+            resolvedSrc = window.__TAURI__.primitives.convertFileSrc(pathForTauri);
+          } else {
+            // Fallback: use asset protocol URL format directly if function is missing
+            resolvedSrc = `https://asset.localhost${pathForTauri.startsWith('/') ? '' : '/'}${pathForTauri}`;
+          }
+        } catch (e) {
+          console.error("Erro no convertFileSrc do Tauri:", e);
+        }
+      } else if (resolvedSrc.startsWith('/') && !resolvedSrc.startsWith('file://')) {
+        resolvedSrc = `file://${resolvedSrc}`;
+      }
+      
+      return `<img ${attrs}src="${resolvedSrc}"`;
+    });
+  }
+
   return html;
+}
+
+/**
+ * Resolve relative paths to absolute file:/// paths.
+ */
+function resolveRelativePath(basePath, relativePath) {
+  const normBase = basePath.replace(/\\/g, '/');
+  const normRel = relativePath.replace(/\\/g, '/');
+  
+  const dir = normBase.substring(0, normBase.lastIndexOf('/') + 1);
+  const dirSegments = dir.split('/').filter(Boolean);
+  
+  const relSegments = normRel.split('/');
+  for (const seg of relSegments) {
+    if (seg === '.') {
+      continue;
+    } else if (seg === '..') {
+      dirSegments.pop();
+    } else if (seg) {
+      dirSegments.push(seg);
+    }
+  }
+  
+  const isWindows = basePath.match(/^[a-zA-Z]:/);
+  if (isWindows) {
+    return dirSegments.join('/');
+  }
+  return '/' + dirSegments.join('/');
 }
 
 /**

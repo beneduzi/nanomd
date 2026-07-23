@@ -15,94 +15,142 @@
  * All browser default behaviors for these combos are prevented.
  */
 
-// ── Cut Buffer (Nano's kill-ring is a single slot) ─────────────
+// ── State ──────────────────────────────────────────────────────
 let cutBuffer = '';
+let lastActionWasCut = false;
 
-/**
- * Initialize the Nano shortcut engine.
- * @param {Object} handlers - Callback functions for each shortcut action
- * @param {Function} handlers.onHelp       - Ctrl+G
- * @param {Function} handlers.onSave       - Ctrl+O
- * @param {Function} handlers.onOpen       - Ctrl+R
- * @param {Function} handlers.onSearch     - Ctrl+W
- * @param {Function} handlers.onGoToLine   - Ctrl+_
- * @param {Function} handlers.onExit       - Ctrl+X
- * @param {Function} handlers.onToggleRuler - Ctrl+Shift+C
- * @param {HTMLTextAreaElement} handlers.textarea - The editor element
- */
 export function initNanoShortcuts(handlers) {
-  const { onHelp, onSave, onOpen, onSearch, onGoToLine, onExit, onToggleRuler, textarea } = handlers;
+  const {
+    onHelp, onSave, onOpen, onSearch, onGoToLine, onExit, onPrint, onToggleRuler,
+    onUndo, onRedo, onBeginningOfLine, onEndOfLine, onJustifyParagraph,
+    onCommentUncomment, onReplace, onInsertImage, onFullJustify, onFirstLine, onLastLine, textarea
+  } = handlers;
 
   document.addEventListener('keydown', (e) => {
-    // Only handle Ctrl combos, no Alt/Meta
-    if (!e.ctrlKey || e.altKey || e.metaKey) return;
-
     const key = e.key.toLowerCase();
 
-    // Ctrl+Shift+C — Toggle column ruler
-    if (e.shiftKey && e.key === 'C') {
-      e.preventDefault();
-      onToggleRuler?.();
+    // Reset consecutive cut state on any keydown that is not Ctrl+K
+    if (!(e.ctrlKey && key === 'k')) {
+      lastActionWasCut = false;
+    }
+
+    // Ctrl+Shift combos
+    if (e.ctrlKey && e.shiftKey) {
+      if (key === 'c') {
+        e.preventDefault();
+        onToggleRuler?.();
+        return;
+      }
+      if (key === 'i') {
+        e.preventDefault();
+        onInsertImage?.();
+        return;
+      }
+    }
+
+    // Alt combos (Meta)
+    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+      switch (key) {
+        case 'u':
+          e.preventDefault();
+          onUndo?.();
+          break;
+        case 'e':
+          e.preventDefault();
+          onRedo?.();
+          break;
+        case '3':
+          e.preventDefault();
+          onCommentUncomment?.();
+          break;
+        case '6':
+          e.preventDefault();
+          if (textarea) {
+            copyLine(textarea);
+          }
+          break;
+        case 'j':
+          e.preventDefault();
+          onFullJustify?.();
+          break;
+        case '\\':
+          e.preventDefault();
+          onFirstLine?.();
+          break;
+        case '/':
+          e.preventDefault();
+          onLastLine?.();
+          break;
+      }
       return;
     }
 
-    // Skip Shift combos for the ones below (they use single keys)
-    if (e.shiftKey) return;
+    // Ctrl combos
+    if (e.ctrlKey && !e.altKey && !e.metaKey) {
+      // Allow Shift only for '_' (which is Shift + '-' on most keyboards)
+      if (e.shiftKey && e.key !== '_') return;
 
-    switch (key) {
-      case 'g':
-        // Ctrl+G — Get Help
-        e.preventDefault();
-        onHelp?.();
-        break;
-
-      case 'o':
-        // Ctrl+O — WriteOut (save)
-        e.preventDefault();
-        onSave?.();
-        break;
-
-      case 'r':
-        // Ctrl+R — Read File (open)
-        e.preventDefault();
-        onOpen?.();
-        break;
-
-      case 'w':
-        // Ctrl+W — Where Is (search)
-        e.preventDefault();
-        onSearch?.();
-        break;
-
-      case 'k':
-        // Ctrl+K — Cut current line or selection into cutBuffer
-        e.preventDefault();
-        if (textarea) {
-          cutLine(textarea);
-          textarea.dispatchEvent(new Event('input'));
-        }
-        break;
-
-      case 'u':
-        // Ctrl+U — Uncut (paste) from cutBuffer
-        e.preventDefault();
-        if (textarea && cutBuffer) {
-          pasteFromCutBuffer(textarea);
-          textarea.dispatchEvent(new Event('input'));
-        }
-        break;
-
-      case '_':
-        // Ctrl+_ — Go to Line
-        e.preventDefault();
-        onGoToLine?.();
-        break;
-
-      case 'x':
-        // Ctrl+X — Exit
-        e.preventDefault();
-        onExit?.();
-        break;
+      switch (key) {
+        case 'g':
+          e.preventDefault();
+          onHelp?.();
+          break;
+        case 'o':
+          e.preventDefault();
+          onSave?.();
+          break;
+        case 'r':
+          e.preventDefault();
+          onOpen?.();
+          break;
+        case 'w':
+          e.preventDefault();
+          onSearch?.();
+          break;
+        case 'p':
+          e.preventDefault();
+          onPrint?.();
+          break;
+        case 'k':
+          e.preventDefault();
+          if (textarea) {
+            cutLine(textarea, lastActionWasCut);
+            lastActionWasCut = true;
+            textarea.dispatchEvent(new Event('input'));
+          }
+          break;
+        case 'u':
+          e.preventDefault();
+          if (textarea && getCutBuffer()) {
+            pasteFromCutBuffer(textarea);
+            textarea.dispatchEvent(new Event('input'));
+          }
+          break;
+        case '_':
+          e.preventDefault();
+          onGoToLine?.();
+          break;
+        case 'x':
+          e.preventDefault();
+          onExit?.();
+          break;
+        case 'a':
+          e.preventDefault();
+          onBeginningOfLine?.();
+          break;
+        case 'e':
+          e.preventDefault();
+          onEndOfLine?.();
+          break;
+        case 'j':
+          e.preventDefault();
+          onJustifyParagraph?.();
+          break;
+        case '\\':
+          e.preventDefault();
+          onReplace?.();
+          break;
+      }
     }
   });
 }
@@ -117,13 +165,13 @@ export function initNanoShortcuts(handlers) {
  * Consecutive ^K calls append to the buffer (like Nano).
  * @param {HTMLTextAreaElement} textarea
  */
-function cutLine(textarea) {
+function cutLine(textarea, append) {
   const start = textarea.selectionStart;
   const end = textarea.selectionEnd;
   const val = textarea.value;
 
   if (start !== end) {
-    // Selection: cut selected text
+    // Selection: always overwrite
     cutBuffer = val.substring(start, end);
     textarea.value = val.substring(0, start) + val.substring(end);
     textarea.selectionStart = textarea.selectionEnd = start;
@@ -133,8 +181,12 @@ function cutLine(textarea) {
     const textBefore = val.substring(0, start);
     const lineIdx = textBefore.split('\n').length - 1;
 
-    // Store cut content (with newline at end)
-    cutBuffer = lines[lineIdx] + (lineIdx < lines.length - 1 ? '\n' : '');
+    const cutText = lines[lineIdx] + (lineIdx < lines.length - 1 ? '\n' : '');
+    if (append) {
+      cutBuffer += cutText;
+    } else {
+      cutBuffer = cutText;
+    }
 
     // Remove that line
     lines.splice(lineIdx, 1);
@@ -146,6 +198,26 @@ function cutLine(textarea) {
       newPos += lines[i].length + 1;
     }
     textarea.selectionStart = textarea.selectionEnd = newPos;
+  }
+}
+
+/**
+ * Copy the current line (or selection) into the cut buffer.
+ * Mimics Nano's M-6 behavior.
+ * @param {HTMLTextAreaElement} textarea
+ */
+function copyLine(textarea) {
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  const val = textarea.value;
+
+  if (start !== end) {
+    cutBuffer = val.substring(start, end);
+  } else {
+    const lines = val.split('\n');
+    const textBefore = val.substring(0, start);
+    const lineIdx = textBefore.split('\n').length - 1;
+    cutBuffer = lines[lineIdx] + (lineIdx < lines.length - 1 ? '\n' : '');
   }
 }
 

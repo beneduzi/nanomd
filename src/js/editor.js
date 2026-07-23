@@ -8,6 +8,11 @@
 let rulerEnabled = true;
 let rulerPosition = 80; // column width
 let currentLineIndex = 0;
+let undoStack = [];
+let redoStack = [];
+let isUndoRedoing = false;
+let undoTimeout = null;
+const maxStackSize = 100;
 
 // ── DOM References (set during init) ──────────────────────────
 let textarea = null;
@@ -32,6 +37,9 @@ export function initEditor(refs) {
   updateLineNumbers();
   updateRuler();
 
+  // Save the initial state
+  saveState();
+
   // Sync scroll between gutter and textarea
   textarea.addEventListener('scroll', () => {
     gutter.scrollTop = textarea.scrollTop;
@@ -41,6 +49,13 @@ export function initEditor(refs) {
   textarea.addEventListener('input', () => {
     updateLineNumbers();
     dispatchCursorChange();
+
+    if (!isUndoRedoing) {
+      clearTimeout(undoTimeout);
+      undoTimeout = setTimeout(() => {
+        saveState();
+      }, 500);
+    }
   });
 
   // Update active line on cursor move
@@ -52,6 +67,7 @@ export function initEditor(refs) {
   textarea.addEventListener('keydown', (e) => {
     if (e.key === 'Tab') {
       e.preventDefault();
+      saveState();
       const start = textarea.selectionStart;
       const end = textarea.selectionEnd;
       const val = textarea.value;
@@ -147,6 +163,12 @@ export function toggleRuler() {
 export function setContent(content) {
   if (!textarea) return;
   textarea.value = content;
+
+  // Reset undo/redo stacks for new file
+  undoStack = [];
+  redoStack = [];
+  saveState();
+
   updateLineNumbers();
   textarea.dispatchEvent(new Event('input'));
 }
@@ -208,3 +230,237 @@ function dispatchCursorChange() {
   const pos = getCursorPosition();
   document.dispatchEvent(new CustomEvent('cursor-change', { detail: pos }));
 }
+
+// ── Custom Undo/Redo & Utility Operations ───────────────────────
+
+export function saveState() {
+  if (!textarea) return;
+  const content = textarea.value;
+  const selStart = textarea.selectionStart;
+  const selEnd = textarea.selectionEnd;
+
+  if (undoStack.length > 0) {
+    const last = undoStack[undoStack.length - 1];
+    if (last.content === content) return;
+  }
+
+  undoStack.push({ content, selStart, selEnd });
+  if (undoStack.length > maxStackSize) {
+    undoStack.shift();
+  }
+  redoStack = [];
+}
+
+export function undo() {
+  if (!textarea || undoStack.length <= 1) return;
+  isUndoRedoing = true;
+  const current = undoStack.pop();
+  redoStack.push(current);
+
+  const previous = undoStack[undoStack.length - 1];
+  textarea.value = previous.content;
+  textarea.selectionStart = previous.selStart;
+  textarea.selectionEnd = previous.selEnd;
+
+  textarea.focus();
+  updateLineNumbers();
+  dispatchCursorChange();
+  textarea.dispatchEvent(new Event('input'));
+  isUndoRedoing = false;
+}
+
+export function redo() {
+  if (!textarea || redoStack.length === 0) return;
+  isUndoRedoing = true;
+  const next = redoStack.pop();
+  undoStack.push(next);
+
+  textarea.value = next.content;
+  textarea.selectionStart = next.selStart;
+  textarea.selectionEnd = next.selEnd;
+
+  textarea.focus();
+  updateLineNumbers();
+  dispatchCursorChange();
+  textarea.dispatchEvent(new Event('input'));
+  isUndoRedoing = false;
+}
+
+export function beginningOfLine() {
+  if (!textarea) return;
+  const pos = textarea.selectionStart;
+  const val = textarea.value;
+  const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+  textarea.selectionStart = textarea.selectionEnd = lineStart;
+  dispatchCursorChange();
+}
+
+export function endOfLine() {
+  if (!textarea) return;
+  const pos = textarea.selectionStart;
+  const val = textarea.value;
+  let lineEnd = val.indexOf('\n', pos);
+  if (lineEnd === -1) lineEnd = val.length;
+  textarea.selectionStart = textarea.selectionEnd = lineEnd;
+  dispatchCursorChange();
+}
+
+export function justifyParagraph() {
+  if (!textarea) return;
+  saveState();
+  const val = textarea.value;
+  const pos = textarea.selectionStart;
+
+  let start = val.lastIndexOf('\n\n', pos - 1);
+  if (start === -1) {
+    start = 0;
+  } else {
+    start += 2;
+  }
+
+  let end = val.indexOf('\n\n', pos);
+  if (end === -1) {
+    end = val.length;
+  }
+
+  const paragraphText = val.substring(start, end).replace(/\r?\n/g, ' ').trim();
+  if (!paragraphText) return;
+
+  const words = paragraphText.split(/\s+/);
+  const lines = [];
+  let currentLine = '';
+
+  for (const word of words) {
+    if (currentLine.length + word.length + 1 <= 80) {
+      currentLine += (currentLine ? ' ' : '') + word;
+    } else {
+      lines.push(currentLine);
+      currentLine = word;
+    }
+  }
+  if (currentLine) {
+    lines.push(currentLine);
+  }
+
+  const justifiedText = lines.join('\n');
+  textarea.value = val.substring(0, start) + justifiedText + val.substring(end);
+  textarea.selectionStart = textarea.selectionEnd = start + justifiedText.length;
+  textarea.dispatchEvent(new Event('input'));
+}
+
+export function commentUncomment() {
+  if (!textarea) return;
+  saveState();
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  const val = textarea.value;
+
+  if (start !== end) {
+    const selection = val.substring(start, end);
+    const trimmed = selection.trim();
+    if (trimmed.startsWith('<!--') && trimmed.endsWith('-->')) {
+      const uncommented = trimmed.slice(4, -3).trim();
+      textarea.value = val.substring(0, start) + uncommented + val.substring(end);
+      textarea.selectionStart = start;
+      textarea.selectionEnd = start + uncommented.length;
+    } else {
+      const commented = `<!-- ${selection} -->`;
+      textarea.value = val.substring(0, start) + commented + val.substring(end);
+      textarea.selectionStart = start;
+      textarea.selectionEnd = start + commented.length;
+    }
+  } else {
+    const pos = textarea.selectionStart;
+    const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+    let lineEnd = val.indexOf('\n', pos);
+    if (lineEnd === -1) lineEnd = val.length;
+
+    const line = val.substring(lineStart, lineEnd);
+    const trimmed = line.trim();
+
+    let newLine = '';
+    if (trimmed.startsWith('<!--') && trimmed.endsWith('-->')) {
+      const commentContent = trimmed.slice(4, -3).trim();
+      const indent = line.match(/^\s*/)[0];
+      newLine = indent + commentContent;
+    } else {
+      const indent = line.match(/^\s*/)[0];
+      const content = line.substring(indent.length);
+      newLine = indent + `<!-- ${content} -->`;
+    }
+
+    textarea.value = val.substring(0, lineStart) + newLine + val.substring(lineEnd);
+    textarea.selectionStart = textarea.selectionEnd = lineStart + newLine.length;
+  }
+
+  textarea.dispatchEvent(new Event('input'));
+}
+
+export function insertImageMarkdown(path, alt = 'imagem') {
+  if (!textarea) return;
+  saveState();
+  const start = textarea.selectionStart;
+  const end = textarea.selectionEnd;
+  const val = textarea.value;
+
+  let url = path;
+  if (path.startsWith('/') || path.match(/^[a-zA-Z]:\\/)) {
+    url = `file://${path}`;
+  }
+
+  const imgMarkdown = `![${alt}](${url})`;
+  textarea.value = val.substring(0, start) + imgMarkdown + val.substring(end);
+  textarea.selectionStart = textarea.selectionEnd = start + imgMarkdown.length;
+  textarea.dispatchEvent(new Event('input'));
+}
+
+export function goToFirstLine() {
+  if (!textarea) return;
+  textarea.focus();
+  textarea.selectionStart = textarea.selectionEnd = 0;
+  textarea.scrollTop = 0;
+  dispatchCursorChange();
+}
+
+export function goToLastLine() {
+  if (!textarea) return;
+  textarea.focus();
+  textarea.selectionStart = textarea.selectionEnd = textarea.value.length;
+  textarea.scrollTop = textarea.scrollHeight;
+  dispatchCursorChange();
+}
+
+export function justifyBuffer() {
+  if (!textarea) return;
+  saveState();
+  const val = textarea.value;
+  
+  const paragraphs = val.split('\n\n');
+  const justifiedParagraphs = paragraphs.map(paragraphText => {
+    const cleanText = paragraphText.replace(/\r?\n/g, ' ').trim();
+    if (!cleanText) return '';
+    
+    const words = cleanText.split(/\s+/);
+    const lines = [];
+    let currentLine = '';
+    
+    for (const word of words) {
+      if (currentLine.length + word.length + 1 <= 80) {
+        currentLine += (currentLine ? ' ' : '') + word;
+      } else {
+        lines.push(currentLine);
+        currentLine = word;
+      }
+    }
+    if (currentLine) {
+      lines.push(currentLine);
+    }
+    return lines.join('\n');
+  });
+  
+  const newContent = justifiedParagraphs.join('\n\n');
+  textarea.value = newContent;
+  textarea.selectionStart = textarea.selectionEnd = 0;
+  textarea.dispatchEvent(new Event('input'));
+}
+

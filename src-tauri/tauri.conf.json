@@ -1,16 +1,23 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "markdowsando",
+  "productName": "NanoMD",
   "version": "0.1.0",
-  "identifier": "com.markdowsando.app",
+  "identifier": "com.nanomd.app",
   "build": {
     "frontendDist": "../src"
   },
   "app": {
     "withGlobalTauri": true,
+    "security": {
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["**/*"]
+      },
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' asset: http://asset.localhost https://asset.localhost; media-src 'self' asset: http://asset.localhost https://asset.localhost"
+    },
     "windows": [
       {
-        "title": "Markdowsando",
+        "title": "NanoMD",
         "width": 1280,
         "height": 800,
         "minWidth": 800,
@@ -33,7 +40,7 @@
     ],
     "category": "Productivity",
     "shortDescription": "Visualizador e Editor Markdown leve com estilo Nano e tema Dracula",
-    "longDescription": "Markdowsando é um editor e visualizador de Markdown para Linux com split screen vertical, suporte a KaTeX/LaTeX, Mermaid, GitHub Flavored Markdown, atalhos estilo GNU Nano e tema Dracula fixo.",
+    "longDescription": "NanoMD é um editor e visualizador de Markdown para Linux com split screen vertical, suporte a KaTeX/LaTeX, Mermaid, GitHub Flavored Markdown, atalhos estilo GNU Nano e tema Dracula fixo.",
     "linux": {
       "deb": {
         "depends": []

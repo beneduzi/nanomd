@@ -46,8 +46,8 @@
 
   /* Layout */
   --gutter-width:    52px;
-  --statusbar-height: 24px;
-  --toolbar-height:   0px;
+  --statusbar-height: 36px;
+  --header-height:    44px;
   --divider-width:    3px;
 }
 

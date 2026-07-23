@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Default capabilities for Markdowsando",
+  "description": "Default capabilities for NanoMD",
   "windows": ["main"],
   "permissions": [
     "core:default",

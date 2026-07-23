@@ -1,6 +1,6 @@
-# Arquivo de Teste — Markdowsando
+# Arquivo de Teste — NanoMD
 
-Documento de exemplo para validar todas as funcionalidades do Markdowsando.
+Documento de exemplo para validar todas as funcionalidades do NanoMD.
 
 ---
 
@@ -23,14 +23,14 @@ Documento de exemplo para validar todas as funcionalidades do Markdowsando.
 | Atalhos GNU Nano     | ✅ OK    | Ctrl+O/R/W/K/U/G/_/X         |
 | KaTeX / LaTeX        | ✅ OK    | Inline e bloco               |
 | Mermaid Diagrams     | ✅ OK    | Tema escuro Dracula          |
-| Abertura via CLI     | ✅ OK    | `markdowsando arquivo.md`    |
+| Abertura via CLI     | ✅ OK    | `nanomd arquivo.md`          |
 | Pacote .deb          | ✅ OK    | Build nativo Linux           |
 
 ### Bloco de Código
 
 ```rust
 fn main() {
-    println!("Olá, Markdowsando! 🦀");
+    println!("Olá, NanoMD! 🦀");
     let content = std::fs::read_to_string("notas.md").unwrap();
     println!("{}", content);
 }
@@ -41,7 +41,7 @@ fn main() {
 > "Simplicidade é a sofisticação definitiva."
 > — Leonardo da Vinci
 
----
+<!-- page-break -->
 
 ## 2. Matemática com KaTeX / LaTeX
 
@@ -76,7 +76,7 @@ $$
 
 ```mermaid
 graph TD
-    A[Terminal] -->|markdowsando arquivo.md| B[Markdowsando]
+    A[Terminal] -->|nanomd arquivo.md| B[NanoMD]
     B --> C[Split Screen]
     C --> D[Editor Raw\nCom gutter e régua]
     C --> E[Preview\nGFM + KaTeX + Mermaid]
@@ -112,4 +112,4 @@ Linha muito longa para testar a régua de coluna: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 
 ---
 
-*Fim do arquivo de teste. Markdowsando — Editor Markdown para Linux 🦀*
+*Fim do arquivo de teste. NanoMD — Editor Markdown para Linux 🦀*
