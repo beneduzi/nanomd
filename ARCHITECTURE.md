@@ -1,0 +1,55 @@
+# Architecture
+
+`nanomd` is split into a pure library (`src/lib.rs`) and a thin terminal binary
+(`src/main.rs`). The library modules are independent enough to be unit-tested
+without a TTY.
+
+| Module | Responsibility |
+|---|---|
+| `style.rs` | Shared `Color`/`Style`/`InterfaceColors`. |
+| `settings.rs` | All nano runtime options, defaults, `set`/`unset` application, colour parsing. |
+| `options.rs` | nano 7.2 command-line parser (`Cli`, `FileArg`, help/version text). |
+| `config.rs` | `.nanorc` parser and loader; syntax definitions, bindings, includes. |
+| `syntax.rs` | Syntax matching and per-character highlighting from `ColorRule`s. |
+| `document.rs` | Pure editing model: lines, cursor, marks, cutbuffer, undo/redo, motions, search/replace helpers, justify, indent/comment, anchors, file-format conversion. |
+| `keys.rs` | Canonical key chords, default nano 7.2 key map, action names for `bind`/`unbind`. |
+| `ui.rs` | Cell grid, diff renderer, nano chrome, preview/editor paint helpers. |
+| `preview.rs` | Shared preview data model (`Line`, `Span`, `ImageBlock`, `PreviewRow`, `PreviewConfig`). |
+| `image_render.rs` | Image decode/rasterise/resize, half-block fallback, Kitty/iTerm2/Sixel emitters, protocol detection. |
+| `mermaid.rs` | Mermaid → text or picture rows. |
+| `math.rs` | KaTeX (via `katex-rs` MathML) → 2D Unicode terminal typesetting. |
+| `markdown.rs` | GitHub-flavoured Markdown → `PreviewDoc`. |
+| `app.rs` | Interactive state machine: prompts, menus, buffers, command dispatch, every nano command + preview. |
+| `main.rs` | CLI entry, config load, terminal setup/teardown, exit codes. |
+
+## Data flow
+
+```
+argv ──options::parse_cli──▶ Cli
+                              │
+/etc/nanorc, ~/.nanorc ──config::Config::load──▶ Config { settings, syntaxes, bindings }
+                              │
+files ──document::Document────▶ buffers + undo + marks/cutbuffer
+                              │
+keys::KeyEvent ──keys::keymap/Action──▶ app::App
+                              │
+         ┌────────────────────┴──────────────────┐
+         ▼                                       ▼
+   ui::Screen (nano chrome)           preview::PreviewDoc
+         │                          (markdown → mermaid/math/image)
+         └──────────────► crossterm backend ◄────┘
+```
+
+## Key invariants
+
+- `Document.lines.join("\n")` round-trips file content exactly; a trailing empty
+  line is nano's "magic line". Cursor columns are UTF-8 byte offsets at char
+  boundaries. `Pos` ordering is line then column.
+- A mark selects the half-open range between mark and cursor. Plain typing,
+  Enter, Tab, Backspace and Delete replace the marked range.
+- Any change pushes an undo snapshot (capped) and clears redo; `modified` is set.
+- The editor does not read or execute anything from Markdown/Mermaid/LaTeX;
+  preview features are pure rendering. External commands are only run through
+  nano's explicit Execute/Spell/Linter/Formatter commands.
+- No module panics on malformed files/configuration/markup; errors become
+  warnings or styled status messages.

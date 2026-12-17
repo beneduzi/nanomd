@@ -1,0 +1,6 @@
+/target
+*.swp
+*.swx
+*~
+nano.save
+.DS_Store

@@ -1,0 +1,42 @@
+[package]
+name = "nanomd"
+version = "0.1.0"
+edition = "2021"
+description = "A pixel-faithful GNU nano 7.2 remake in Rust with rendered GitHub Markdown, Mermaid, KaTeX math and terminal images"
+license = "MIT"
+repository = "https://github.com/local/nanomd"
+default-run = "nanomd"
+
+[lib]
+name = "nanomd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "nanomd"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+crossterm = "0.29"
+glob = "0.3"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+katex-rs = "0.4.1"
+libc = "0.2"
+oxmaid = "0.6.2"
+pulldown-cmark = "0.13"
+regex = "1"
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+roxmltree = "0.20"
+unicode-segmentation = "1.12"
+unicode-width = "0.2"
+usvg = "0.45"
+vt-mermaid = "0.6.1"
+
+[profile.release]
+opt-level = 2
+strip = true
+lto = "thin"
+
+[profile.dev]
+opt-level = 1
+debug = 1
