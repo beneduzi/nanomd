@@ -40,7 +40,7 @@ def run(prog, workdir, files, keys, size=(80, 24), extra_args="", pre_delay=0.35
         else:
             tmux("send-keys", "-t", SESS, "-l", k)
         time.sleep(0.055)
-    time.sleep(0.22)
+    time.sleep(0.38)
     cap = tmux("capture-pane", "-t", SESS, "-p").stdout
     alive = tmux("has-session", "-t", SESS).returncode == 0
     tmux("kill-session", "-t", SESS)

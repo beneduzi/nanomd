@@ -169,6 +169,7 @@ pub struct HelpState {
     pub lines: Vec<String>,
     pub top: usize,
     pub search: Option<String>,
+    pub last_search: String,
 }
 
 #[derive(Debug, Clone)]
@@ -2606,7 +2607,7 @@ impl App {
         let width = self.edit_width().max(20);
         let raw = build_help_lines();
         let lines = wrap_plain_lines(&raw, width);
-        self.mode = Mode::Help(HelpState { lines, top: 0, search: None });
+        self.mode = Mode::Help(HelpState { lines, top: 0, search: None, last_search: String::new() });
         self.wipe_status();
     }
 
@@ -2614,10 +2615,74 @@ impl App {
         let chord = keys::chord_of(&ev).unwrap_or_default();
         let page = self.layout().edit_h.max(2) as usize;
         let max_top = h.lines.len().saturating_sub(1);
+        if let Some(mut q) = h.search.take() {
+            match chord.as_str() {
+                "Enter" | "^M" => {
+                    if !q.is_empty() {
+                        h.last_search = q.clone();
+                        match find_matching_line(&h.lines, h.top, true, &q) {
+                            Some((idx, wrapped)) => {
+                                h.top = idx.saturating_sub(1).min(max_top);
+                                if wrapped { self.set_status("[ Search Wrapped ]"); } else { self.wipe_status(); }
+                            }
+                            None => {
+                                self.set_status(format!("[ \"{}\" not found ]", q));
+                            }
+                        }
+                    }
+                    self.mode = Mode::Help(h);
+                }
+                "^C" | "Esc" | "^G" | "^X" => {
+                    self.set_status("[ Cancelled ]");
+                    self.mode = Mode::Help(h);
+                }
+                "Bsp" => {
+                    q.pop();
+                    h.search = Some(q);
+                    self.mode = Mode::Help(h);
+                }
+                _ => {
+                    if let KeyCode::Char(c) = ev.code {
+                        if ev.modifiers.is_empty() || ev.modifiers == KeyModifiers::SHIFT {
+                            q.push(c);
+                        }
+                    }
+                    h.search = Some(q);
+                    self.mode = Mode::Help(h);
+                }
+            }
+            return;
+        }
         match chord.as_str() {
-            "^X" | "^G" | "F1" | "F2" | "q" | "Q" | "Esc" | "^C" => {
+            "^X" | "F2" | "q" | "Q" | "Esc" | "^C" => {
                 self.mode = Mode::Edit;
                 self.wipe_status();
+                return;
+            }
+            "^G" | "F1" => {
+                self.mode = Mode::Edit;
+                self.wipe_status();
+                return;
+            }
+            "^W" | "F6" => {
+                h.search = Some(String::new());
+                self.mode = Mode::Help(h);
+                return;
+            }
+            "M-W" | "M-Q" => {
+                let forward = chord == "M-W";
+                if h.last_search.is_empty() {
+                    h.search = Some(String::new());
+                } else {
+                    match find_matching_line(&h.lines, h.top, forward, &h.last_search) {
+                        Some((idx, wrapped)) => {
+                            h.top = idx.saturating_sub(1).min(max_top);
+                            if wrapped { self.set_status("[ Search Wrapped ]"); } else { self.wipe_status(); }
+                        }
+                        None => self.set_status(format!("[ \"{}\" not found ]", h.last_search)),
+                    }
+                }
+                self.mode = Mode::Help(h);
                 return;
             }
             "Down" | "^N" | "j" => h.top = (h.top + 1).min(max_top),
@@ -2688,6 +2753,38 @@ impl App {
     }
 
     fn handle_browser_key(&mut self, mut b: BrowserState, ev: KeyEvent) {
+        // Interactive browser search (^W forward, ^Q backward).
+        if let Some((mut q, forward, regex, cs)) = b.pending_search.take() {
+            let chord = keys::chord_of(&ev).unwrap_or_default();
+            match chord.as_str() {
+                "Enter" | "^M" => {
+                    if !q.is_empty() {
+                        match find_matching_entry(&b.entries, b.selected, forward, &q) {
+                            Some(i) => { b.selected = i; self.wipe_status(); }
+                            None => self.set_status(format!("[ \"{}\" not found ]", q)),
+                        }
+                    }
+                    self.mode = Mode::Browser(b);
+                    return;
+                }
+                "^C" | "Esc" => {
+                    self.set_status("[ Cancelled ]");
+                    self.mode = Mode::Browser(b);
+                    return;
+                }
+                "Bsp" => { q.pop(); b.pending_search = Some((q, forward, regex, cs)); self.mode = Mode::Browser(b); return; }
+                _ => {
+                    if let KeyCode::Char(c) = ev.code {
+                        if ev.modifiers.is_empty() || ev.modifiers == KeyModifiers::SHIFT {
+                            q.push(c);
+                        }
+                    }
+                    b.pending_search = Some((q, forward, regex, cs));
+                    self.mode = Mode::Browser(b);
+                    return;
+                }
+            }
+        }
         // "Go To Dir" mini prompt inside the browser.
         if let Some(mut di) = b.dir_input.take() {
             let chord = keys::chord_of(&ev).unwrap_or_default();
@@ -2822,9 +2919,19 @@ impl App {
                 self.refresh_browser(&mut b);
             }
             "^W" | "F6" => {
-                // Simple incremental browser search: jump to first entry after selected containing input.
-                let needle = format!("{}", b.selected);
-                let _ = needle;
+                b.pending_search = Some((String::new(), true, false, false));
+                self.mode = Mode::Browser(b);
+                return;
+            }
+            "^Q" => {
+                b.pending_search = Some((String::new(), false, false, false));
+                self.mode = Mode::Browser(b);
+                return;
+            }
+            "M-W" | "M-Q" => {
+                b.pending_search = Some((String::new(), chord == "M-W", false, false));
+                self.mode = Mode::Browser(b);
+                return;
             }
             _ => {
                 if let KeyCode::Char(c) = ev.code {
@@ -3143,6 +3250,57 @@ fn make_numbered_backup(path: &Path, dir: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Find a help line containing `query` (case-insensitively).
+/// Starting at `top`, forward search begins below the current line and wraps;
+/// backward search begins above it and wraps. Returns (line index, wrapped).
+fn find_matching_line(lines: &[String], top: usize, forward: bool, query: &str) -> Option<(usize, bool)> {
+    if lines.is_empty() {
+        return None;
+    }
+    let q = query.to_lowercase();
+    let n = lines.len();
+    if forward {
+        for k in 1..=n {
+            let i = (top + k) % n;
+            if lines[i].to_lowercase().contains(&q) {
+                return Some((i, top + k >= n));
+            }
+        }
+    } else {
+        for k in 1..=n {
+            let i = (top + n * 2 - k) % n;
+            if lines[i].to_lowercase().contains(&q) {
+                return Some((i, k > top + 1));
+            }
+        }
+    }
+    None
+}
+
+fn find_matching_entry(entries: &[BrowserEntry], selected: usize, forward: bool, query: &str) -> Option<usize> {
+    if entries.is_empty() {
+        return None;
+    }
+    let q = query.to_lowercase();
+    let n = entries.len();
+    if forward {
+        for k in 1..=n {
+            let i = (selected + k) % n;
+            if entries[i].name.to_lowercase().contains(&q) {
+                return Some(i);
+            }
+        }
+    } else {
+        for k in 1..=n {
+            let i = (selected + n * 2 - k) % n;
+            if entries[i].name.to_lowercase().contains(&q) {
+                return Some(i);
+            }
+        }
+    }
+    None
 }
 
 fn browser_meta(e: &BrowserEntry) -> String {
