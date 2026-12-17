@@ -606,7 +606,7 @@ impl App {
             mode,
             graphics: proto,
             base_dir,
-            cell_px: (8, 16),
+            cell_px: image_render::terminal_cell_px(),
         };
         let doc = markdown::render_markdown(&self.doc().text(), &cfg);
         let mut rows = Vec::new();

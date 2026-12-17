@@ -30,7 +30,7 @@ enum Inline {
     Sup(Vec<Inline>),
     Sub(Vec<Inline>),
     Link { children: Vec<Inline>, dest: String },
-    Image { alt: Vec<Inline>, src: String },
+    Image { alt: Vec<Inline>, src: String, width: Option<u32>, height: Option<u32> },
     SoftBreak,
     HardBreak,
     Math { tex: String, display: bool },
@@ -235,7 +235,7 @@ where
                 }
                 Tag::Image { dest_url, .. } => {
                     let alt = parse_inlines(it);
-                    out.push(Inline::Image { alt, src: dest_url.into_string() });
+                    out.push(Inline::Image { alt, src: dest_url.into_string(), width: None, height: None });
                 }
                 _ => {}
             },
@@ -309,7 +309,7 @@ where
                 }
                 Tag::Image { dest_url, .. } => {
                     let alt = parse_inlines(it);
-                    out.push(Inline::Image { alt, src: dest_url.into_string() });
+                    out.push(Inline::Image { alt, src: dest_url.into_string(), width: None, height: None });
                 }
                 _ => {
                     let children = parse_inlines(it);
@@ -690,6 +690,18 @@ fn html_has_attr(attrs: &[(String, String)], name: &str) -> bool {
     attrs.iter().any(|(n, v)| n == name && !v.eq_ignore_ascii_case("false"))
 }
 
+fn html_dimension(attrs: &[(String, String)], name: &str) -> Option<u32> {
+    let raw = html_attr(attrs, name)?.trim();
+    if raw.ends_with('%') || raw.is_empty() {
+        return None;
+    }
+    let digits: String = raw.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        return None;
+    }
+    digits.parse::<u32>().ok().map(|v| v.clamp(1, 20_000))
+}
+
 fn html_align(attrs: &[(String, String)]) -> Option<Alignment> {
     if let Some(a) = html_attr(attrs, "align") {
         return match a.trim().to_ascii_lowercase().as_str() {
@@ -845,12 +857,14 @@ fn html_inlines_from_nodes(nodes: &[HtmlNode]) -> Vec<Inline> {
                 "img" => out.push(Inline::Image {
                     alt: vec![Inline::Text(html_attr(&e.attrs, "alt").unwrap_or("").to_string())],
                     src: html_img_src(&e.attrs),
+                    width: html_dimension(&e.attrs, "width"),
+                    height: html_dimension(&e.attrs, "height"),
                 }),
                 "picture" => {
                     if html_find_first(&e.children, "img").is_some() {
                         out.extend(html_inlines_from_nodes(&e.children));
                     } else if let Some(src) = html_first_srcset(&e.children) {
-                        out.push(Inline::Image { alt: Vec::new(), src });
+                        out.push(Inline::Image { alt: Vec::new(), src, width: None, height: None });
                     }
                 }
                 "source" | "script" | "style" | "meta" | "link" | "wbr" => {}
@@ -1021,7 +1035,7 @@ fn rewrite_inline_html(inlines: Vec<Inline>) -> Vec<Inline> {
                                             if !fallback.is_empty() { break; }
                                         }
                                         if !fallback.is_empty() {
-                                            out.push(Inline::Image { alt: Vec::new(), src: fallback });
+                                            out.push(Inline::Image { alt: Vec::new(), src: fallback, width: None, height: None });
                                         }
                                     }
                                     consumed_to = Some(i + 1 + rel);
@@ -1048,6 +1062,8 @@ fn rewrite_inline_html(inlines: Vec<Inline>) -> Vec<Inline> {
                                 "img" => out.push(Inline::Image {
                                     alt: vec![Inline::Text(html_attr(&attrs, "alt").unwrap_or("").to_string())],
                                     src: html_img_src(&attrs),
+                                    width: html_dimension(&attrs, "width"),
+                                    height: html_dimension(&attrs, "height"),
                                 }),
                                 "input" => {
                                     if html_attr(&attrs, "type").map(|v| v.eq_ignore_ascii_case("checkbox")).unwrap_or(false) {
@@ -1073,7 +1089,7 @@ fn rewrite_inline_html(inlines: Vec<Inline>) -> Vec<Inline> {
             Inline::Underline(c) => out.push(Inline::Underline(rewrite_inline_html(c))),
             Inline::Mark(c) => out.push(Inline::Mark(rewrite_inline_html(c))),
             Inline::Link { children, dest } => out.push(Inline::Link { children: rewrite_inline_html(children), dest }),
-            Inline::Image { alt, src } => out.push(Inline::Image { alt: rewrite_inline_html(alt), src }),
+            Inline::Image { alt, src, width, height } => out.push(Inline::Image { alt: rewrite_inline_html(alt), src, width, height }),
             other => out.push(other),
         }
         i += 1;
@@ -1368,22 +1384,22 @@ fn inline_plain(inlines: &[Inline]) -> String {
     s
 }
 
-fn standalone_image(inlines: &[Inline]) -> Option<(String, String)> {
+fn standalone_image(inlines: &[Inline]) -> Option<(String, String, Option<u32>, Option<u32>)> {
     let useful: Vec<&Inline> = inlines
         .iter()
-        .filter(|i| !matches!(i, Inline::SoftBreak) && !matches!(i, Inline::Text(t) if t.trim().is_empty()))
+        .filter(|i| !matches!(i, Inline::SoftBreak | Inline::HardBreak) && !matches!(i, Inline::Text(t) if t.trim().is_empty()))
         .collect();
     if useful.len() != 1 {
         return None;
     }
     match useful[0] {
-        Inline::Image { alt, src } => Some((src.clone(), inline_plain(alt))),
+        Inline::Image { alt, src, width, height } => Some((src.clone(), inline_plain(alt), *width, *height)),
         Inline::Kbd(c) | Inline::Underline(c) | Inline::Mark(c) | Inline::Strong(c) | Inline::Emph(c) => standalone_image(c),
         Inline::Link { children, dest } => {
             if children.len() == 1 {
-                if let Inline::Image { alt, src } = &children[0] {
+                if let Inline::Image { alt, src, width, height } = &children[0] {
                     let _ = dest;
-                    return Some((src.clone(), inline_plain(alt)));
+                    return Some((src.clone(), inline_plain(alt), *width, *height));
                 }
             }
             None
@@ -1752,8 +1768,8 @@ impl<'a> Renderer<'a> {
     fn render_block(&mut self, block: &Block, mut ctx: Ctx) {
         match block {
             Block::Paragraph(inlines) => {
-                if let Some((src, alt)) = standalone_image(inlines) {
-                    self.render_image(&src, &alt, &mut ctx);
+                if let Some((src, alt, width, height)) = standalone_image(inlines) {
+                    self.render_image(&src, &alt, width, height, &mut ctx);
                     return;
                 }
                 let spans = self.flatten(inlines, base());
@@ -2145,8 +2161,8 @@ impl<'a> Renderer<'a> {
     }
 
     fn render_html_paragraph(&mut self, inlines: Vec<Inline>, align: Option<Alignment>, ctx: &mut Ctx) {
-        if let Some((src, alt)) = standalone_image(&inlines) {
-            self.render_image(&src, &alt, ctx);
+        if let Some((src, alt, width, height)) = standalone_image(&inlines) {
+            self.render_image(&src, &alt, width, height, ctx);
             return;
         }
         let spans = self.flatten(&inlines, base());
@@ -2326,7 +2342,7 @@ impl<'a> Renderer<'a> {
         self.flush_html_inline(&mut acc, ctx, align);
     }
 
-    fn render_image(&mut self, src: &str, alt: &str, ctx: &mut Ctx) {
+    fn render_image(&mut self, src: &str, alt: &str, width_hint: Option<u32>, height_hint: Option<u32>, ctx: &mut Ctx) {
         let pref = ctx.take_first();
         let aw = self.avail_width(&pref);
         let alt_label = if alt.trim().is_empty() { "image".to_string() } else { alt.trim().to_string() };
@@ -2365,7 +2381,7 @@ impl<'a> Renderer<'a> {
         };
         let mut img_cfg = self.cfg.clone();
         img_cfg.width = aw.max(8);
-        match image_render::load_image_block(&bytes, &alt_label, &img_cfg) {
+        match image_render::load_image_block_sized(&bytes, &alt_label, &img_cfg, width_hint, height_hint) {
             Ok(block) => {
                 let use_graphics = matches!(self.cfg.mode, ImageMode::Auto | ImageMode::Graphics) && self.cfg.graphics.is_some();
                 if use_graphics {
@@ -2882,5 +2898,50 @@ mod tests {
         assert!(!t.contains("alert") && !t.contains("color:red"), "script/style must be skipped: {}", t);
         let d = render("<p>unclosed <b>bold\n\n<div>after break", 60);
         assert!(!d.rows.is_empty());
+    }
+    #[test]
+    fn html_width_and_height_attributes_resize_images() {
+        let dir = std::env::temp_dir().join(format!("nanomd_html_size_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = image::RgbaImage::from_pixel(16, 16, image::Rgba([255, 0, 0, 255]));
+        img.save(dir.join("icon.png")).unwrap();
+        let c = html_cfg(80, &dir); // 8x16 cells, blocks mode
+        fn image_lines(doc: &PreviewDoc) -> Vec<(usize, usize)> {
+            doc.rows
+                .iter()
+                .filter_map(|r| match r {
+                    PreviewRow::Line(l) if text_of(&l.spans).contains('▀') || text_of(&l.spans).trim().is_empty() && !l.spans.is_empty() => {
+                        let w: usize = l.spans.iter().map(|s| unicode_width::UnicodeWidthStr::width(s.text.as_str())).sum();
+                        if w > 0 { Some((w, l.spans.len())) } else { None }
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+        let natural = render_markdown("<p><img src=\"icon.png\" alt=\"icon\"></p>\n", &c);
+        let l0 = image_lines(&natural);
+        assert_eq!(l0.len(), 1, "{:?}", all_text(&natural));
+        assert_eq!(l0[0].0, 2, "16px at 8px cells is 2 columns");
+        let wide = render_markdown("<p><img src=\"icon.png\" width=\"64\" alt=\"wide\"></p>\n", &c);
+        let l1 = image_lines(&wide);
+        assert_eq!(l1.len(), 4, "64x64 px occupies 8x4 cells: {:?}", all_text(&wide));
+        assert!(l1.iter().all(|(w, _)| *w == 8), "{:?}", l1);
+        let tall = render_markdown("<p><img src=\"icon.png\" height=\"32\" alt=\"tall\"></p>\n", &c);
+        let l2 = image_lines(&tall);
+        assert_eq!(l2.len(), 2, "32x32 px occupies 4x2 cells: {:?}", all_text(&tall));
+        assert!(l2.iter().all(|(w, _)| *w == 4), "{:?}", l2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn html_percent_width_is_treated_as_fit_available() {
+        let dir = std::env::temp_dir().join(format!("nanomd_html_pct_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let img = image::RgbaImage::from_pixel(16, 16, image::Rgba([0, 255, 0, 255]));
+        img.save(dir.join("icon.png")).unwrap();
+        let c = html_cfg(80, &dir);
+        let d = render_markdown("<img src=\"icon.png\" width=\"100%\" alt=\"pct\">\n", &c);
+        assert!(all_text(&d).contains('▀'), "{:?}", all_text(&d));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

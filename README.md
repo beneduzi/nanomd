@@ -120,6 +120,14 @@ Inline math x² + a/b works.
    * Local images in Markdown (`![alt](path)`, relative to the document) are
      decoded with the `image` crate (PNG, JPEG, GIF, WebP) and fitted to the
      available preview area.
+   * **Correct sizing**: the terminal's real cell pixel size is queried from the
+     kernel (`TIOCGWINSZ`; override with `NANOMD_CELL_PX=WxH`), images are
+     scaled in physical pixels without stretching, rounded up to whole cells
+     with transparent letterbox padding, and limited only by the preview
+     viewport (not an arbitrary row cap). Graphics protocols and the half-block
+     fallback occupy the exact same cell footprint, and HTML
+     `<img width="…" height="…">` hints (CSS pixels, including upscaling small
+     icons) are honoured; `width="100%"`-style percentages fit the viewport.
    * Native protocols: **Kitty** graphics (including tmux passthrough),
      **iTerm2** inline images, and **Sixel**. Auto-detected from `TERM`,
      `TERM_PROGRAM`, `KITTY_WINDOW_ID`, `LC_TERMINAL`, etc.; override with
@@ -248,7 +256,7 @@ and `#RGB`).
 All checks are reproducible:
 
 ```sh
-cargo test --lib          # 112 unit tests
+cargo test --lib          # 119 unit tests
 ./tests/run_all.sh        # unit tests + build + tmux suites
 python3 tests/parity_tmux.py     # compares screens with real nano 7.2
 python3 tests/preview_tmux.py    # rendered Markdown/Mermaid/KaTeX/image UI
@@ -304,7 +312,9 @@ deliberate differences and limits:
   follows CommonMark (it is not parsed as Markdown unless separated by a blank
   line).
 * **Terminal pictures** depend on the terminal. Half-block rendering always
-  works (24-bit colour); Kitty/iTerm2/Sixel are used when detected. Remote
+  works (24-bit colour); Kitty/iTerm2/Sixel are used when detected. Sizing
+  relies on the terminal reporting its pixel geometry; when it does not,
+  `NANOMD_CELL_PX` (default `8x16`) controls the cell aspect. Remote
   image URLs are shown as placeholders and never fetched. Inside tmux, native
   graphics require tmux passthrough support; half blocks always work.
 * **Mermaid** uses two complementary renderers. Text layout (vt-mermaid)

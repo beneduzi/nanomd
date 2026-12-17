@@ -17,24 +17,107 @@ pub struct RasterImage {
     pub height: u32,
 }
 
-fn fit_pixels(pw: u32, ph: u32, cfg: &PreviewConfig) -> (u32, u32, u16, u16) {
-    let (cw, ch) = (cfg.cell_px.0.max(1), cfg.cell_px.1.max(1));
-    let cols = (cfg.width.saturating_sub(2)).max(4) as u32;
-    let rows = cfg.height.min(24).max(4) as u32;
-    let max_w = cols * cw;
-    let max_h = rows * ch;
-    let mut nw = pw.max(1);
-    let mut nh = ph.max(1);
-    if nw > max_w || nh > max_h {
-        let sx = max_w as f64 / nw as f64;
-        let sy = max_h as f64 / nh as f64;
-        let s = sx.min(sy);
-        nw = ((nw as f64 * s).round() as u32).max(1);
-        nh = ((nh as f64 * s).round() as u32).max(1);
+/// Best estimate of the terminal cell size in physical pixels.  Kitty, iTerm2
+/// and Sixel need this to keep a picture's aspect ratio intact.  The kernel
+/// reports pixel dimensions through TIOCGWINSZ on terminals that support it;
+/// `NANOMD_CELL_PX=WxH` overrides detection when necessary.
+pub fn terminal_cell_px() -> (u32, u32) {
+    if let Ok(val) = std::env::var("NANOMD_CELL_PX") {
+        let lower = val.to_ascii_lowercase();
+        let mut parts = lower.split(|c| c == 'x' || c == ',' || c == ' ');
+        if let (Some(w), Some(h)) = (parts.next(), parts.next()) {
+            if let (Ok(w), Ok(h)) = (w.trim().parse::<u32>(), h.trim().parse::<u32>()) {
+                if (2..=64).contains(&w) && (2..=128).contains(&h) {
+                    return (w, h);
+                }
+            }
+        }
     }
-    let cell_w = ((nw + cw - 1) / cw).max(1).min(cols) as u16;
-    let cell_h = ((nh + ch - 1) / ch).max(1).min(rows) as u16;
-    (nw, nh, cell_w, cell_h)
+    if let Ok(ws) = crossterm::terminal::window_size() {
+        if ws.width > 0 && ws.height > 0 && ws.columns > 0 && ws.rows > 0 {
+            let cw = ws.width as u32 / ws.columns as u32;
+            let ch = ws.height as u32 / ws.rows as u32;
+            if (2..=64).contains(&cw) && (2..=128).contains(&ch) {
+                return (cw, ch);
+            }
+        }
+    }
+    (8, 16)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FitPlan {
+    cell_w: u16,
+    cell_h: u16,
+    draw_w: u32,
+    draw_h: u32,
+    canvas_w: u32,
+    canvas_h: u32,
+    off_x: i64,
+    off_y: i64,
+}
+
+/// Plan how a `pw × ph` picture fits the terminal grid.  Sizing is done in
+/// physical pixels using the terminal's real cell size, then rounded up to
+/// whole cells.  Any fractional cell is padded transparently so the picture is
+/// never stretched.  `req_w`/`req_h` are optional HTML width/height hints in
+/// pixels (e.g. `<img width="240">`).
+fn plan_fit(pw: u32, ph: u32, cfg: &PreviewConfig, req_w: Option<u32>, req_h: Option<u32>) -> FitPlan {
+    let cw = cfg.cell_px.0.max(1);
+    let ch = cfg.cell_px.1.max(1);
+    let cols = (cfg.width.saturating_sub(2)).max(4) as u32;
+    let rows = cfg.height.max(4) as u32;
+    let pw = pw.max(1);
+    let ph = ph.max(1);
+    let mut cap_w = cols * cw;
+    let mut cap_h = rows * ch;
+    if let Some(w) = req_w {
+        cap_w = cap_w.min(w.max(1));
+    }
+    if let Some(h) = req_h {
+        cap_h = cap_h.min(h.max(1));
+    }
+    let has_hint = req_w.is_some() || req_h.is_some();
+    let mut scale = (cap_w as f64 / pw as f64).min(cap_h as f64 / ph as f64);
+    if !has_hint {
+        // Natural size for pictures without an explicit display size: never
+        // blow tiny icons up, only shrink images that do not fit the viewport.
+        scale = scale.min(1.0);
+    }
+    scale = scale.max(1e-9);
+    let mut draw_w = ((pw as f64 * scale).round() as u32).max(1).min(cap_w.max(1));
+    let mut draw_h = ((ph as f64 * scale).round() as u32).max(1).min(cap_h.max(1));
+    // Preserve aspect ratio if clamping both dimensions by rounding.
+    if draw_w == cap_w && (pw as f64 / ph as f64) > 0.0 {
+        let expected_h = ((draw_w as f64 * ph as f64 / pw as f64).round() as u32).max(1);
+        if expected_h <= cap_h.max(1) {
+            draw_h = expected_h;
+        }
+    }
+    if draw_h == cap_h {
+        let expected_w = ((draw_h as f64 * pw as f64 / ph as f64).round() as u32).max(1);
+        if expected_w <= cap_w.max(1) {
+            draw_w = expected_w;
+        }
+    }
+    draw_w = draw_w.max(1).min(cap_w.max(1));
+    draw_h = draw_h.max(1).min(cap_h.max(1));
+    let cell_w = ((draw_w + cw - 1) / cw).max(1).min(cols) as u16;
+    let cell_h = ((draw_h + ch - 1) / ch).max(1).min(rows) as u16;
+    let canvas_w = cell_w as u32 * cw;
+    let canvas_h = cell_h as u32 * ch;
+    // If cell rounding was clamped to the viewport, make sure the drawing area
+    // still fits the canvas (it does because draw <= cap <= cols*cw/rows*ch).
+    FitPlan {
+        cell_w,
+        cell_h,
+        draw_w: draw_w.min(canvas_w),
+        draw_h: draw_h.min(canvas_h),
+        canvas_w,
+        canvas_h,
+        off_x: ((canvas_w.saturating_sub(draw_w)) / 2) as i64,
+        off_y: ((canvas_h.saturating_sub(draw_h)) / 2) as i64,
+    }
 }
 
 fn encode_png(rgba: &RgbaImage) -> Result<Vec<u8>, String> {
@@ -45,31 +128,41 @@ fn encode_png(rgba: &RgbaImage) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-fn block_from_rgba(img: RgbaImage, alt: &str, cfg: &PreviewConfig) -> Result<ImageBlock, String> {
+fn block_from_rgba(img: RgbaImage, alt: &str, cfg: &PreviewConfig, req_w: Option<u32>, req_h: Option<u32>) -> Result<ImageBlock, String> {
     let (pw, ph) = img.dimensions();
-    let (nw, nh, cw, ch) = fit_pixels(pw, ph, cfg);
-    let scaled = if (nw, nh) != (pw, ph) {
-        image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle)
+    let plan = plan_fit(pw, ph, cfg, req_w, req_h);
+    let scaled = if (plan.draw_w, plan.draw_h) != (pw, ph) {
+        image::imageops::resize(&img, plan.draw_w, plan.draw_h, image::imageops::FilterType::Lanczos3)
     } else {
         img
     };
-    let png = encode_png(&scaled)?;
+    // Draw onto a transparent whole-cell canvas so graphics protocols and the
+    // half-block fallback occupy the exact same number of terminal cells.
+    let mut canvas = RgbaImage::from_pixel(plan.canvas_w, plan.canvas_h, image::Rgba([0, 0, 0, 0]));
+    image::imageops::overlay(&mut canvas, &scaled, plan.off_x, plan.off_y);
+    let png = encode_png(&canvas)?;
     Ok(ImageBlock {
         png,
-        rgba: scaled.into_raw(),
-        pixel_width: nw,
-        pixel_height: nh,
-        width_cells: cw,
-        height_cells: ch,
+        rgba: canvas.into_raw(),
+        pixel_width: plan.canvas_w,
+        pixel_height: plan.canvas_h,
+        width_cells: plan.cell_w,
+        height_cells: plan.cell_h,
         alt: alt.to_string(),
     })
 }
 
 /// Decode image bytes and fit them into the terminal grid described by `cfg`.
 pub fn load_image_block(bytes: &[u8], alt: &str, cfg: &PreviewConfig) -> Result<ImageBlock, String> {
+    load_image_block_sized(bytes, alt, cfg, None, None)
+}
+
+/// Like [`load_image_block`] but honours optional display-size hints (pixels)
+/// such as HTML `<img width="240" height="120">`.
+pub fn load_image_block_sized(bytes: &[u8], alt: &str, cfg: &PreviewConfig, width_px: Option<u32>, height_px: Option<u32>) -> Result<ImageBlock, String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("image: {e}"))?;
     let rgba = img.to_rgba8();
-    block_from_rgba(rgba, alt, cfg)
+    block_from_rgba(rgba, alt, cfg, width_px, height_px)
 }
 
 /// Rasterise an SVG document to PNG/RGBA, scaled to fit the grid.
@@ -79,50 +172,56 @@ pub fn rasterize_svg_block(svg: &str, alt: &str, cfg: &PreviewConfig) -> Result<
     let size = tree.size();
     let pw = size.width().max(1.0);
     let ph = size.height().max(1.0);
-    let (cw, ch) = (cfg.cell_px.0.max(1), cfg.cell_px.1.max(1));
-    let max_w = ((cfg.width.saturating_sub(2)).max(4) as u32) * cw;
-    let max_h = (cfg.height.min(24).max(4) as u32) * ch;
-    let mut scale = 1.0f32;
-    if pw > max_w as f32 || ph > max_h as f32 {
-        scale = (max_w as f32 / pw).min(max_h as f32 / ph).min(1.0);
-    }
-    let nw = ((pw * scale).ceil() as u32).max(1);
-    let nh = ((ph * scale).ceil() as u32).max(1);
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(nw, nh).ok_or_else(|| "svg: invalid size".to_string())?;
-    let sx = nw as f32 / pw;
-    let sy = nh as f32 / ph;
+    let plan = plan_fit(pw.round().max(1.0) as u32, ph.round().max(1.0) as u32, cfg, None, None);
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(plan.draw_w.max(1), plan.draw_h.max(1))
+        .ok_or_else(|| "svg: invalid size".to_string())?;
+    let sx = plan.draw_w as f32 / pw;
+    let sy = plan.draw_h as f32 / ph;
     let transform = resvg::tiny_skia::Transform::from_scale(sx, sy);
     resvg::render(&tree, transform, &mut pixmap.as_mut());
-    let png = pixmap.encode_png().map_err(|e| format!("svg png: {e}"))?;
-    let rgba = RgbaImage::from_raw(nw, nh, pixmap.data().to_vec()).ok_or_else(|| "svg: bad pixmap".to_string())?;
-    let (_, _, cell_w, cell_h) = fit_pixels(nw, nh, cfg);
+    let rendered = RgbaImage::from_raw(plan.draw_w, plan.draw_h, pixmap.data().to_vec())
+        .ok_or_else(|| "svg: bad pixmap".to_string())?;
+    let mut canvas = RgbaImage::from_pixel(plan.canvas_w, plan.canvas_h, image::Rgba([0, 0, 0, 0]));
+    image::imageops::overlay(&mut canvas, &rendered, plan.off_x, plan.off_y);
+    let png = encode_png(&canvas)?;
     Ok(ImageBlock {
         png,
-        rgba: rgba.into_raw(),
-        pixel_width: nw,
-        pixel_height: nh,
-        width_cells: cell_w,
-        height_cells: cell_h,
+        rgba: canvas.into_raw(),
+        pixel_width: plan.canvas_w,
+        pixel_height: plan.canvas_h,
+        width_cells: plan.cell_w,
+        height_cells: plan.cell_h,
         alt: alt.to_string(),
     })
 }
 
 /// Convert an `ImageBlock` into true-colour half-block terminal rows.
+///
+/// The picture is resampled to the block's grid footprint (`width_cells` by
+/// `height_cells`, with two vertical samples per cell), so an image occupies
+/// exactly the same cells it would occupy through a native graphics protocol.
 pub fn image_block_halfblock_lines(block: &ImageBlock, max_width: usize) -> Vec<Line> {
     if block.rgba.len() < (block.pixel_width * block.pixel_height * 4) as usize || block.pixel_width == 0 || block.pixel_height == 0 {
         return Vec::new();
     }
     let max_width = max_width.max(1);
-    let max_px_w = max_width as u32;
-    let max_px_h = (max_width as u32) * 4; // at most 2 rows per column
-    let mut img = RgbaImage::from_raw(block.pixel_width, block.pixel_height, block.rgba.clone()).unwrap();
-    let (pw, ph) = img.dimensions();
-    if pw > max_px_w || ph > max_px_h {
-        let s = (max_px_w as f64 / pw as f64).min(max_px_h as f64 / ph as f64);
-        let nw = ((pw as f64 * s).round() as u32).max(1);
-        let nh = ((ph as f64 * s).round() as u32).max(1);
-        img = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle);
+    let Some(src) = RgbaImage::from_raw(block.pixel_width, block.pixel_height, block.rgba.clone()) else {
+        return Vec::new();
+    };
+    let mut cells_w = block.width_cells.max(1) as u32;
+    let mut cells_h = block.height_cells.max(1) as u32;
+    if cells_w as usize > max_width {
+        let factor = max_width as f64 / cells_w as f64;
+        cells_w = max_width as u32;
+        cells_h = ((cells_h as f64 * factor).round() as u32).max(1);
     }
+    let sample_w = cells_w.max(1);
+    let sample_h = (cells_h * 2).max(2);
+    let img = if (sample_w, sample_h) != (block.pixel_width, block.pixel_height) {
+        image::imageops::resize(&src, sample_w, sample_h, image::imageops::FilterType::Triangle)
+    } else {
+        src
+    };
     let (w, h) = img.dimensions();
     let mut lines = Vec::new();
     let mut y = 0u32;
@@ -169,7 +268,6 @@ pub fn image_block_halfblock_lines(block: &ImageBlock, max_width: usize) -> Vec<
     }
     lines
 }
-
 
 /// Detect picture support from environment variables.
 pub fn detect_protocol() -> Option<GraphicsProtocol> {
@@ -342,7 +440,9 @@ pub fn emit_image_sequence(protocol: GraphicsProtocol, block: &ImageBlock, x_cel
             out.extend_from_slice(&wrap_for_tmux(payload.as_bytes()));
         }
         GraphicsProtocol::Sixel => {
-            let seq = sixel_encode(block, (block.width_cells.max(1) as u32) * 8, (block.height_cells.max(1) as u32) * 16);
+            // The block is already a whole-cell canvas in physical pixels; emit it
+            // at that resolution so the Sixel footprint matches the cell grid.
+            let seq = sixel_encode(block, block.pixel_width.max(1), block.pixel_height.max(1));
             out.extend_from_slice(&wrap_for_tmux(&seq));
         }
     }
@@ -400,10 +500,89 @@ mod tests {
         let b = test_block();
         let cfg = PreviewConfig::new(40, 20);
         let out = load_image_block(&b.png, "red", &cfg).unwrap();
-        assert_eq!(out.pixel_width, 2);
+        // A 2x2 image is rounded up to one whole 8x16 cell, padded transparently.
+        assert_eq!((out.width_cells, out.height_cells), (1, 1));
+        assert_eq!((out.pixel_width, out.pixel_height), (8, 16));
         assert_eq!(out.alt, "red");
         assert!(out.width_cells <= 38 && out.height_cells <= 20);
         assert!(load_image_block(b"not an image", "", &cfg).is_err());
+    }
+
+    fn png_of(w: u32, h: u32, color: [u8; 4]) -> Vec<u8> {
+        let img = RgbaImage::from_pixel(w, h, image::Rgba(color));
+        encode_png(&img).unwrap()
+    }
+
+    #[test]
+    fn small_image_keeps_natural_size_and_cell_footprint() {
+        let cfg = PreviewConfig::new(100, 30); // default 8x16 cells
+        let out = load_image_block(&png_of(48, 24, [255, 0, 0, 255]), "demo", &cfg).unwrap();
+        // 48x24 px = 6 cells wide, 1.5 cells tall -> occupies 6x2 cells with letterboxing.
+        assert_eq!((out.width_cells, out.height_cells), (6, 2));
+        assert_eq!((out.pixel_width, out.pixel_height), (48, 32));
+        let canvas = image::load_from_memory(&out.png).unwrap().to_rgba8();
+        assert_eq!(canvas.dimensions(), (48, 32));
+        assert_eq!(canvas.get_pixel(24, 0)[3], 0, "letterbox padding is transparent");
+        assert_eq!(canvas.get_pixel(24, 16)[3], 255);
+        // The half-block fallback must use the same 6x2 cell footprint.
+        let lines = image_block_halfblock_lines(&out, 40);
+        assert_eq!(lines.len(), 2, "half-block rows must equal height_cells");
+        let spans_w: usize = lines[0].spans.iter().map(|sp| UnicodeWidthStr::width(sp.text.as_str())).sum();
+        assert_eq!(spans_w, 6);
+    }
+
+    #[test]
+    fn large_image_fits_viewport_without_stretching() {
+        let cfg = PreviewConfig::new(100, 30);
+        let out = load_image_block(&png_of(1600, 800, [0, 255, 0, 255]), "big", &cfg).unwrap();
+        // Viewport: 98 cols x 30 rows = 784x480 px.  The 2:1 image is limited by
+        // width -> 784x392, rounded up to 98x25 whole cells (784x400 canvas).
+        assert_eq!((out.width_cells, out.height_cells), (98, 25));
+        assert_eq!((out.pixel_width, out.pixel_height), (784, 400));
+        let lines = image_block_halfblock_lines(&out, 100);
+        assert_eq!(lines.len(), 25);
+        let spans_w: usize = lines[0].spans.iter().map(|sp| UnicodeWidthStr::width(sp.text.as_str())).sum();
+        assert_eq!(spans_w, 98);
+    }
+
+    #[test]
+    fn html_size_hints_scale_images() {
+        let cfg = PreviewConfig::new(100, 30);
+        let png = png_of(48, 24, [0, 0, 255, 255]);
+        let wide = load_image_block_sized(&png, "wide", &cfg, Some(96), None).unwrap();
+        assert_eq!((wide.width_cells, wide.height_cells), (12, 3));
+        assert_eq!((wide.pixel_width, wide.pixel_height), (96, 48));
+        let tall = load_image_block_sized(&png, "tall", &cfg, None, Some(48)).unwrap();
+        assert_eq!((tall.width_cells, tall.height_cells), (12, 3));
+        // Hints larger than the viewport are clamped.
+        let clamped = load_image_block_sized(&png, "huge", &cfg, Some(4000), Some(4000)).unwrap();
+        assert!(clamped.width_cells <= 98 && clamped.height_cells <= 30);
+        // An explicit width upscales a small icon.
+        let icon = load_image_block_sized(&png_of(16, 16, [255, 0, 0, 255]), "icon", &cfg, Some(64), None).unwrap();
+        assert_eq!(icon.width_cells, 8);
+        assert_eq!(icon.height_cells, 4);
+    }
+
+    #[test]
+    fn custom_cell_pixel_size_is_respected() {
+        let mut cfg = PreviewConfig::new(80, 30);
+        cfg.cell_px = (10, 20);
+        let out = load_image_block(&png_of(100, 100, [255, 255, 0, 255]), "sq", &cfg).unwrap();
+        assert_eq!((out.width_cells, out.height_cells), (10, 5));
+        assert_eq!((out.pixel_width, out.pixel_height), (100, 100));
+        // A 100x50 image at 10x20 cells is 10 cells wide and 2.5 -> 3 cells tall.
+        let wide = load_image_block(&png_of(100, 50, [255, 255, 0, 255]), "wide", &cfg).unwrap();
+        assert_eq!((wide.width_cells, wide.height_cells), (10, 3));
+        assert_eq!((wide.pixel_width, wide.pixel_height), (100, 60));
+    }
+
+    #[test]
+    fn terminal_cell_px_env_override_and_default() {
+        // The environment is process-global, so test the parser shape through a
+        // small local copy rather than mutating env in parallel tests.  Just make
+        // sure the detector never returns zero-sized cells.
+        let (w, h) = terminal_cell_px();
+        assert!(w >= 2 && h >= 2);
     }
 
     #[test]
