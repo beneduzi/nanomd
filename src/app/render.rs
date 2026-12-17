@@ -216,8 +216,10 @@ const PREVIEW_HELP_2: &[(&str, &str)] = &[
     ("q", "Back"),
     ("^X", "Back"),
 ];
-const CONFIRM_REPLACE_HELP_1: &[(&str, &str)] = &[("Y", "Replace"), ("N", "Skip"), ("A", "Replace all")];
-const CONFIRM_REPLACE_HELP_2: &[(&str, &str)] = &[("^C", "Cancel")];
+const DIR_INPUT_HELP_1: &[(&str, &str)] = &[("^G", "Help")];
+const DIR_INPUT_HELP_2: &[(&str, &str)] = &[("^C", "Cancel")];
+const MODERN_DIR_INPUT_HELP_1: &[(&str, &str)] = &[("^H", "Help")];
+
 
 #[inline]
 fn char_width(ch: char, col: usize, opts: &EditOpts) -> usize {
@@ -1088,6 +1090,39 @@ impl App {
 
     // ----- bottom help lines -----
 
+    pub(super) fn help_spec(&self, mode: &Mode) -> Option<(&'static [(&'static str, &'static str)], &'static [(&'static str, &'static str)], usize, bool)> {
+        let modern = self.keymap.is_modern();
+        let spec = match mode {
+            Mode::ConfirmReplace(_) => return None,
+            Mode::Prompt(p) if matches!(p.kind, PromptKind::SaveConfirm { .. } | PromptKind::SaveAsConfirm { .. }) => return None,
+            Mode::Help(_) => if modern { (MODERN_HELP_HELP_1, MODERN_HELP_HELP_2, 6, true) } else { (HELP_HELP_1, HELP_HELP_2, 6, true) },
+            Mode::Browser(b) => {
+                if b.dir_input.is_some() {
+                    if modern { (MODERN_DIR_INPUT_HELP_1, DIR_INPUT_HELP_2, 1, false) } else { (DIR_INPUT_HELP_1, DIR_INPUT_HELP_2, 1, false) }
+                } else if modern {
+                    (MODERN_BROWSER_HELP_1, MODERN_BROWSER_HELP_2, 6, true)
+                } else {
+                    (BROWSER_HELP_1, BROWSER_HELP_2, 6, true)
+                }
+            }
+            Mode::Linter(_) => (LINTER_HELP_1, LINTER_HELP_2, 2, false),
+            Mode::Preview => (PREVIEW_HELP_1, PREVIEW_HELP_2, 4, false),
+            Mode::Prompt(p) => match &p.kind {
+                PromptKind::WhereIs { .. } => if modern { (MODERN_SEARCH_HELP_1, SEARCH_HELP_2, 4, false) } else { (SEARCH_HELP_1, SEARCH_HELP_2, 4, false) },
+                PromptKind::ReplaceWith { .. } => if modern { (MODERN_REPLACEWITH_HELP_1, REPLACEWITH_HELP_2, 2, false) } else { (REPLACEWITH_HELP_1, REPLACEWITH_HELP_2, 2, false) },
+                PromptKind::GoToLine { text_mode, .. } => {
+                    if *text_mode { (SEARCH_HELP_1, SEARCH_HELP_2, 4, false) } else if modern { (MODERN_GOTO_HELP_1, GOTO_HELP_2, 3, false) } else { (GOTO_HELP_1, GOTO_HELP_2, 3, false) }
+                }
+                PromptKind::WriteFile { .. } => if modern { (MODERN_WRITE_HELP_1, WRITE_HELP_2, 4, false) } else { (WRITE_HELP_1, WRITE_HELP_2, 4, false) },
+                PromptKind::ReadFile { .. } => if modern { (MODERN_READ_HELP_1, READ_HELP_2, 3, false) } else { (READ_HELP_1, READ_HELP_2, 3, false) },
+                PromptKind::Execute { .. } => if modern { (MODERN_EXEC_HELP_1, EXEC_HELP_2, 6, false) } else { (EXEC_HELP_1, EXEC_HELP_2, 6, false) },
+                PromptKind::SaveConfirm { .. } | PromptKind::SaveAsConfirm { .. } => return None,
+            },
+            Mode::Edit => if modern { (MODERN_MAIN_HELP_1, MODERN_MAIN_HELP_2, 6, true) } else { (MAIN_HELP_1, MAIN_HELP_2, 6, true) },
+        };
+        Some(spec)
+    }
+
     fn paint_help(&self, screen: &mut Screen, l: &Layout, hy: u16, mode: &Mode) {
         let cols = l.width as usize;
         let key_style = self.settings.colors.key;
@@ -1108,34 +1143,7 @@ impl App {
                 return;
             }
         }
-        let modern = self.keymap.is_modern();
-        let (row1, row2, per_row, main_style): (&[(&str, &str)], &[(&str, &str)], usize, bool) = match mode {
-            Mode::Help(_) => if modern { (MODERN_HELP_HELP_1, MODERN_HELP_HELP_2, 6, true) } else { (HELP_HELP_1, HELP_HELP_2, 6, true) },
-            Mode::Browser(b) => {
-                if b.dir_input.is_some() {
-                    if modern { (&[("^H", "Help")][..], &[("^C", "Cancel")][..], 1, false) } else { (&[("^G", "Help")][..], &[("^C", "Cancel")][..], 1, false) }
-                } else if modern {
-                    (MODERN_BROWSER_HELP_1, MODERN_BROWSER_HELP_2, 6, true)
-                } else {
-                    (BROWSER_HELP_1, BROWSER_HELP_2, 6, true)
-                }
-            }
-            Mode::Linter(_) => (LINTER_HELP_1, LINTER_HELP_2, 2, false),
-            Mode::Preview => (PREVIEW_HELP_1, PREVIEW_HELP_2, 4, false),
-            Mode::ConfirmReplace(_) => (CONFIRM_REPLACE_HELP_1, CONFIRM_REPLACE_HELP_2, 3, false),
-            Mode::Prompt(p) => match &p.kind {
-                PromptKind::WhereIs { .. } => if modern { (MODERN_SEARCH_HELP_1, SEARCH_HELP_2, 4, false) } else { (SEARCH_HELP_1, SEARCH_HELP_2, 4, false) },
-                PromptKind::ReplaceWith { .. } => if modern { (MODERN_REPLACEWITH_HELP_1, REPLACEWITH_HELP_2, 2, false) } else { (REPLACEWITH_HELP_1, REPLACEWITH_HELP_2, 2, false) },
-                PromptKind::GoToLine { text_mode, .. } => {
-                    if *text_mode { (SEARCH_HELP_1, SEARCH_HELP_2, 4, false) } else if modern { (MODERN_GOTO_HELP_1, GOTO_HELP_2, 3, false) } else { (GOTO_HELP_1, GOTO_HELP_2, 3, false) }
-                }
-                PromptKind::WriteFile { .. } => if modern { (MODERN_WRITE_HELP_1, WRITE_HELP_2, 4, false) } else { (WRITE_HELP_1, WRITE_HELP_2, 4, false) },
-                PromptKind::ReadFile { .. } => if modern { (MODERN_READ_HELP_1, READ_HELP_2, 3, false) } else { (READ_HELP_1, READ_HELP_2, 3, false) },
-                PromptKind::Execute { .. } => if modern { (MODERN_EXEC_HELP_1, EXEC_HELP_2, 6, false) } else { (EXEC_HELP_1, EXEC_HELP_2, 6, false) },
-                PromptKind::SaveConfirm { .. } | PromptKind::SaveAsConfirm { .. } => if modern { (MODERN_MAIN_HELP_1, MODERN_MAIN_HELP_2, 6, true) } else { (MAIN_HELP_1, MAIN_HELP_2, 6, true) },
-            },
-            Mode::Edit => if modern { (MODERN_MAIN_HELP_1, MODERN_MAIN_HELP_2, 6, true) } else { (MAIN_HELP_1, MAIN_HELP_2, 6, true) },
-        };
+        let (row1, row2, per_row_orig, main_style) = self.help_spec(mode).unwrap();
         let step;
         let per_row = if main_style {
             let pr = if cols >= 78 {
@@ -1150,8 +1158,8 @@ impl App {
             step = if cols >= 78 { 13 } else { (cols / pr).max(1) };
             pr
         } else {
-            step = (cols / per_row.max(1)).max(1);
-            per_row
+            step = (cols / per_row_orig.max(1)).max(1);
+            per_row_orig
         };
         let is_main_menu = matches!(mode, Mode::Edit);
         for (ry, row) in [(hy, row1), (hy + 1, row2)] {
@@ -1166,6 +1174,25 @@ impl App {
                 paint_entry(screen, ry, x, key, label, max_x, key_style, func_style);
             }
         }
+    }
+}
+
+pub(super) fn help_grid(cols: usize, per_row: usize, main_style: bool) -> (usize, usize) {
+    if main_style {
+        let pr = if cols >= 78 {
+            (cols / 13).min(7).max(1)
+        } else if cols >= 55 {
+            5.min((cols / 10).max(1))
+        } else if cols >= 30 {
+            (cols / 10).max(1)
+        } else {
+            3.min((cols / 7).max(1))
+        };
+        let step = if cols >= 78 { 13 } else { (cols / pr).max(1) };
+        (pr, step)
+    } else {
+        let pr = per_row.max(1);
+        (pr, (cols / pr).max(1))
     }
 }
 

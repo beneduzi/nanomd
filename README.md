@@ -94,7 +94,10 @@ Inline math x² + a/b works.
   with preserved timestamps and numbered backup directories, permissions-
   preserving atomic writes, Vim-style lock files, operating-directory
   confinement, restricted mode, view mode, mouse click / scroll / scrollbar
-  click / double-click mark, bracketed paste, suspend (`^T^Z`), BOM feedback.
+  click / double-click mark / **bottom shortcut-line clicks**, bracketed
+  paste, suspend (`^T^Z`), BOM feedback, and **emergency `.save` files** on
+  SIGHUP/SIGTERM/SIGSEGV/SIGABRT (owner-only 0600, collision suffixes
+  `.save.1`…, locks removed).
 * Every nano 9.4 default shortcut is mapped (table below), including
   `--modernbindings` / `set modernbindings`, unified horizontal panning by
   default with `--solosidescroll`, `M-<`/`M->` viewport scrolling,
@@ -358,11 +361,13 @@ python3 tests/feature_tmux.py     # history/position, nanorc, spell/linter/forma
   tables, lists/tasks, URLs, inline math superscripts, display fractions,
   Mermaid text diagrams, true-colour image blocks, image-mode cycling and
   returning to editing.
-* **Feature suite** (29 checks) checks history/position and anchor persistence,
+* **Feature suite** (37 checks) checks history/position and anchor persistence,
   nanorc bind/unbind and string binds, modern bindings, syntax comments,
   spell/linter/formatter hooks (including linter message cycling), shell
   execution and region piping, backups with timestamps, append writes,
-  `--listsyntaxes`, `--colonparsing`, and exit status 2 on `^O^Q`/`^X^Q`.
+  `--listsyntaxes`, `--colonparsing`, exit status 2 on `^O^Q`/`^X^Q`,
+  emergency `.save` files for SIGHUP/SIGTERM/SIGABRT/SIGSEGV including
+  permissions and collisions, and mouse clicks on the bottom shortcut lines.
 
 ## Project layout
 
@@ -425,10 +430,14 @@ behaviour. Known deliberate differences and limits:
 * **History/job control/mouse**: history, position and anchor files follow
   nano's `~/.nano` (if present) or `$XDG_DATA_HOME/nano` / `~/.local/share/nano`
   convention; `^T^Z` suspends through SIGTSTP; editing clicks, wheel,
-  double-click mark and indicator scrollbar clicks work, while clicks on the
-  two bottom shortcut lines are not implemented.
-* **Emergency `.save` files** on fatal signals/crashes are not written;
-  normal atomic saves, backups and lock files are implemented.
+  double-click mark, indicator scrollbar clicks and clicks on the two bottom
+  shortcut lines (translated to the corresponding key in all menus/prompts)
+  work like nano.
+* **Emergency saves**: SIGHUP/SIGTERM restore the terminal, print the same
+  status text and write modified buffers to `.save` files; SIGSEGV/SIGABRT use
+  nano's crash handler and message.  `.save` files are owner-only (0600), use
+  `.save.N` collision suffixes, and lock files are removed on the abnormal
+  exit.
 * `--magic` is not accepted, matching a `--disable-libmagic` reference build.
   `--rawsequences` / `--rebinddelete` are accepted for CLI compatibility;
   modern terminals and crossterm handle those keys already.

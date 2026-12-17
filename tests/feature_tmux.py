@@ -2,7 +2,7 @@
 """Feature smoke tests for nanomd's nano-compatible subsystems that go beyond
 screen parity: history/position logs, nanorc bind/unbind, syntax comments,
 spell checker, linter, formatter, shell execution and backup/append writes."""
-import os, shutil, subprocess, sys, time
+import os, shutil, signal, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BIN = os.path.join(ROOT, "target", "debug", "nanomd")
@@ -194,6 +194,90 @@ def main():
     tmux("send-keys", "-t", S, "-l", "X"); time.sleep(0.2)
     check("--colonparsing opens filename:linenumber", cap().splitlines()[2].startswith("Xtwo"), cap())
     stop()
+    # ---------- mouse clicks on bottom shortcut lines ----------
+    open("/tmp/nmfeat_mouse.txt", "w").write("alpha beta\ngamma\n")
+    start(f"{BIN} -I -m /tmp/nmfeat_mouse.txt")
+    pane_h = int(tmux("display-message", "-p", "-t", S, "#{pane_height}").strip() or "15")
+    help_y1 = pane_h - 2
+    help_y2 = pane_h - 1
+    def sgr_click(col0, row0):
+        seq = f"\x1b[<0;{col0 + 1};{row0 + 1}M"
+        tmux("send-keys", "-t", S, "-l", seq)
+        time.sleep(0.25)
+    # Main menu: row 1 cell 3 is ^K Cut (13 cols per item at 80 columns)
+    sgr_click(40, help_y1)
+    lines = cap().splitlines()
+    check("mouse click on main footer invokes shortcut (Cut)", lines[1].startswith("gamma"), cap())
+    # Open search prompt, click "M-B Backwards" (cell 2 of row 1, 20 cols per item)
+    key("C-w")
+    sgr_click(42, help_y1)
+    check("mouse click on prompt footer toggles shortcut (Backwards)", "Search [Backwards]:" in cap(), cap())
+    # Click Cancel (cell 0 of row 2) to leave the prompt
+    sgr_click(1, help_y2)
+    check("mouse click on prompt Cancel closes prompt", "Search " not in cap(), cap())
+    stop()
+    # ---------- emergency .save on fatal signals ----------
+    def emergency_case(sig, expect_text):
+        d = "/tmp/nm_emerg"
+        shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+        open(d + "/f.txt", "w").write("alpha\n")
+        errf = d + "/err"; codef = d + "/code"
+        tmux("kill-session", "-t", S)
+        script = f"cd {d} && {BIN} -I f.txt 2>{errf}; echo $? > {codef}"
+        subprocess.run(["tmux", "new-session", "-d", "-s", S, "-x", "80", "-y", "16", script])
+        time.sleep(0.4)
+        tmux("send-keys", "-t", S, "-l", "X"); time.sleep(0.2)
+        pane_pid = tmux("list-panes", "-t", S, "-F", "#{pane_pid}").strip()
+        kids = subprocess.run(["pgrep", "-P", pane_pid], capture_output=True, text=True).stdout.split()
+        target = None
+        for pid in kids:
+            try:
+                cmd = open(f"/proc/{pid}/cmdline", "rb").read()
+            except OSError:
+                continue
+            if b"nanomd" in cmd:
+                target = pid
+        if target:
+            os.kill(int(target), sig)
+        time.sleep(0.5)
+        stop()
+        save = d + "/f.txt.save"
+        ok = os.path.exists(save)
+        content = open(save).read() if ok else ""
+        mode = (os.stat(save).st_mode & 0o777) if ok else 0
+        err = open(errf).read() if os.path.exists(errf) else ""
+        code = open(codef).read().strip() if os.path.exists(codef) else ""
+        return ok and content == "Xalpha\n" and mode == 0o600 and expect_text in err and code == "1", (content, oct(mode), err, code)
+    ok, dbg = emergency_case(signal.SIGTERM, "Received SIGHUP or SIGTERM")
+    check("SIGTERM writes 0600 .save with buffer and exits 1", ok, dbg)
+    ok, dbg = emergency_case(signal.SIGHUP, "Received SIGHUP or SIGTERM")
+    check("SIGHUP writes .save and exits 1", ok, dbg)
+    ok, dbg = emergency_case(signal.SIGABRT, "Sorry! Nano crashed!  Code: 6.")
+    check("SIGABRT crash handler writes .save", ok, dbg)
+    ok, dbg = emergency_case(signal.SIGSEGV, "Sorry! Nano crashed!  Code: 11.")
+    check("SIGSEGV crash handler writes .save", ok, dbg)
+    # collision appends .save.1
+    d = "/tmp/nm_emerg"
+    shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    open(d + "/f.txt", "w").write("alpha\n")
+    open(d + "/f.txt.save", "w").write("old\n")
+    tmux("kill-session", "-t", S)
+    script = f"cd {d} && {BIN} -I f.txt 2>/dev/null; true"
+    subprocess.run(["tmux", "new-session", "-d", "-s", S, "-x", "80", "-y", "16", script])
+    time.sleep(0.4)
+    tmux("send-keys", "-t", S, "-l", "Y"); time.sleep(0.2)
+    pane_pid = tmux("list-panes", "-t", S, "-F", "#{pane_pid}").strip()
+    kids = subprocess.run(["pgrep", "-P", pane_pid], capture_output=True, text=True).stdout.split()
+    for pid in kids:
+        try:
+            if b"nanomd" in open(f"/proc/{pid}/cmdline", "rb").read():
+                os.kill(int(pid), signal.SIGTERM)
+        except OSError:
+            pass
+    time.sleep(0.5); stop()
+    check("existing .save is not overwritten (uses .save.1)",
+          os.path.exists(d + "/f.txt.save.1") and open(d + "/f.txt.save").read() == "old\n" and open(d + "/f.txt.save.1").read() == "Yalpha\n",
+          os.listdir(d))
     print(f"\n{sum(CHECKS)}/{len(CHECKS)} checks passed")
     return 0 if all(CHECKS) else 1
 

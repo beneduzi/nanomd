@@ -5,6 +5,7 @@ mod render;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
 use std::time::Instant;
 
 use crossterm::cursor::{Hide, Show};
@@ -27,6 +28,10 @@ use crate::syntax;
 use crate::ui::{display_width, Renderer};
 
 pub const BRANDING: &str = "GNU nano 9.4";
+static EMERGENCY_APP: AtomicPtr<App> = AtomicPtr::new(std::ptr::null_mut());
+static ORIG_TERMIOS_PTR: AtomicPtr<libc::termios> = AtomicPtr::new(std::ptr::null_mut());
+static SIGNAL_STABS: AtomicI32 = AtomicI32::new(0);
+
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistoryKind {
@@ -3499,8 +3504,64 @@ impl App {
         }
     }
 
+    fn try_footer_click(&mut self, col: u16, row: u16) -> bool {
+        let l = self.layout();
+        let Some(hy) = l.help_y else { return false };
+        if l.help_h == 0 || self.settings.nohelp || row < hy || row >= hy + l.help_h {
+            return false;
+        }
+        let cols = l.width as usize;
+        let row_idx = (row - hy) as usize;
+        let mode = self.mode.clone();
+        if let Mode::ConfirmReplace(_) = mode {
+            let ev = match (row_idx, col) {
+                (0, c) if c < 17 => shortcut_event("Y"),
+                (0, _) => shortcut_event("A"),
+                (1, c) if c < 16 => shortcut_event("N"),
+                (1, _) => shortcut_event("^C"),
+                _ => None,
+            };
+            if let Some(ev) = ev {
+                self.handle_key(ev, false);
+                return true;
+            }
+            return false;
+        }
+        if let Mode::Prompt(p) = &mode {
+            if matches!(p.kind, PromptKind::SaveConfirm { .. } | PromptKind::SaveAsConfirm { .. }) {
+                let ev = match (row_idx, col) {
+                    (0, _) => shortcut_event("Y"),
+                    (1, c) if c < 16 => shortcut_event("N"),
+                    (1, _) => shortcut_event("^C"),
+                    _ => None,
+                };
+                if let Some(ev) = ev {
+                    self.handle_key(ev, false);
+                    return true;
+                }
+                return false;
+            }
+        }
+        let Some((row1, row2, per_row_orig, main_style)) = self.help_spec(&mode) else { return false };
+        let (per_row, step) = self::render::help_grid(cols, per_row_orig, main_style);
+        if step == 0 { return false; }
+        let mut cell = col as usize / step;
+        if cell == per_row && (col as usize) % step < cols % step {
+            cell = per_row - 1;
+        }
+        if cell >= per_row { return false; }
+        let entries = if row_idx == 0 { row1 } else { row2 };
+        let Some((key, _)) = entries.get(cell) else { return false };
+        let Some(ev) = shortcut_event(key) else { return false };
+        self.handle_key(ev, false);
+        true
+    }
+
     fn handle_mouse(&mut self, me: event::MouseEvent) {
         use event::MouseEventKind::*;
+        if matches!(me.kind, Down(event::MouseButton::Left)) && self.try_footer_click(me.column, me.row) {
+            return;
+        }
         match me.kind {
             ScrollDown => {
                 if matches!(self.mode, Mode::Preview) { self.preview.scroll = self.preview.scroll.saturating_add(3); }
@@ -3613,6 +3674,17 @@ impl App {
 
     pub fn run_tui(&mut self) -> io::Result<()> {
         let mut stdout = io::stdout();
+        unsafe {
+            let mut term = std::mem::zeroed::<libc::termios>();
+            if libc::tcgetattr(libc::STDIN_FILENO, &mut term) == 0 {
+                let old = ORIG_TERMIOS_PTR.swap(Box::into_raw(Box::new(term)), Ordering::SeqCst);
+                if !old.is_null() {
+                    drop(Box::from_raw(old));
+                }
+            }
+        }
+        EMERGENCY_APP.store(self as *mut App, Ordering::SeqCst);
+        install_emergency_signals();
         enable_raw_mode()?;
         execute!(stdout, EnterAlternateScreen, EnableBracketedPaste, Hide)?;
         if self.settings.mouse {
@@ -3625,6 +3697,7 @@ impl App {
         let result = self.event_loop(&mut stdout);
         let _ = execute!(stdout, DisableMouseCapture, DisableBracketedPaste, LeaveAlternateScreen, Show, crossterm::style::ResetColor);
         let _ = disable_raw_mode();
+        clear_emergency_signals();
         self.on_exit();
         result
     }
@@ -3719,6 +3792,73 @@ pub(crate) fn solo_page_start(column: usize, w: usize, softwrap: bool) -> usize 
     } else {
         column.saturating_sub(w - 2)
     }
+}
+
+fn shortcut_event(key: &str) -> Option<KeyEvent> {
+    let key = key.trim();
+    if let Some(rest) = key.strip_prefix('^') {
+        let ch = rest.chars().next()?;
+        let c = match ch {
+            '/' | '_' => '/',
+            '\\' => '\\',
+            _ => ch.to_ascii_lowercase(),
+        };
+        return Some(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+    }
+    if let Some(rest) = key.strip_prefix("M-") {
+        if rest.eq_ignore_ascii_case("Space") {
+            return Some(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::ALT));
+        }
+        let named = match rest {
+            "Left" => Some(KeyCode::Left),
+            "Right" => Some(KeyCode::Right),
+            "Up" => Some(KeyCode::Up),
+            "Down" => Some(KeyCode::Down),
+            "Home" => Some(KeyCode::Home),
+            "End" => Some(KeyCode::End),
+            "PgUp" => Some(KeyCode::PageUp),
+            "PgDn" => Some(KeyCode::PageDown),
+            "Ins" => Some(KeyCode::Insert),
+            "Del" => Some(KeyCode::Delete),
+            "Bsp" => Some(KeyCode::Backspace),
+            "Tab" => Some(KeyCode::Tab),
+            "Enter" => Some(KeyCode::Enter),
+            _ => None,
+        };
+        if let Some(code) = named {
+            return Some(KeyEvent::new(code, KeyModifiers::ALT));
+        }
+        let ch = rest.chars().next()?;
+        return Some(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::ALT));
+    }
+    let code = match key {
+        "◂" | "Left" => Some(KeyCode::Left),
+        "▸" | "Right" => Some(KeyCode::Right),
+        "▴" | "Up" => Some(KeyCode::Up),
+        "▾" | "Down" => Some(KeyCode::Down),
+        "Home" => Some(KeyCode::Home),
+        "End" => Some(KeyCode::End),
+        "PgUp" => Some(KeyCode::PageUp),
+        "PgDn" => Some(KeyCode::PageDown),
+        "Ins" => Some(KeyCode::Insert),
+        "Del" => Some(KeyCode::Delete),
+        "Bsp" => Some(KeyCode::Backspace),
+        "Tab" => Some(KeyCode::Tab),
+        "Sh-Tab" => Some(KeyCode::BackTab),
+        "Enter" => Some(KeyCode::Enter),
+        "Esc" => Some(KeyCode::Esc),
+        _ => {
+            if let Some(num) = key.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()) {
+                Some(KeyCode::F(num))
+            } else if key.chars().count() == 1 {
+                Some(KeyCode::Char(key.chars().next().unwrap()))
+            } else {
+                None
+            }
+        }
+    }?;
+    let mods = if matches!(key, "Sh-Tab") { KeyModifiers::SHIFT } else { KeyModifiers::NONE };
+    Some(KeyEvent::new(code, mods))
 }
 
 fn char_display_width(ch: char, current_col: usize, opts: &EditOpts) -> usize {
@@ -3987,6 +4127,127 @@ Configuration:
 }
 
 // ----- run entry point -----
+
+
+fn emergency_candidate(base: &Path, suffix: &str, index: usize) -> PathBuf {
+    let mut name = base.as_os_str().to_os_string();
+    name.push(suffix);
+    if index > 0 {
+        name.push(format!(".{}", index));
+    }
+    PathBuf::from(name)
+}
+
+fn emergency_write_buffer(doc: &Document, base: &Path) {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    for index in 0..100_000usize {
+        let candidate = emergency_candidate(base, ".save", index);
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&candidate);
+        match file {
+            Ok(mut f) => {
+                let bytes = doc.render_bytes();
+                let _ = f.write_all(&bytes);
+                let _ = f.flush();
+                let msg = format!("\nBuffer written to {}\n", candidate.display());
+                unsafe { libc::write(2, msg.as_ptr() as *const libc::c_void, msg.len()); }
+                return;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return,
+        }
+    }
+    let msg = "\nToo many .save files\n";
+    unsafe { libc::write(2, msg.as_ptr() as *const libc::c_void, msg.len()); }
+}
+
+fn emergency_message(text: &str) {
+    unsafe { libc::write(2, text.as_ptr() as *const libc::c_void, text.len()); }
+}
+
+fn emergency_restore_terminal() {
+    let ptr = ORIG_TERMIOS_PTR.load(Ordering::SeqCst);
+    if !ptr.is_null() {
+        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, ptr); }
+    }
+    let seq = b"\x1b[?1000l\x1b[?1006l\x1b[?2004l\x1b[?1049l\x1b[?25h";
+    unsafe { libc::write(libc::STDOUT_FILENO, seq.as_ptr() as *const libc::c_void, seq.len()); }
+}
+
+fn emergency_die(signal: libc::c_int, crashed: bool) -> ! {
+    if SIGNAL_STABS.fetch_add(1, Ordering::SeqCst) > 0 {
+        unsafe { libc::_exit(11); }
+    }
+    emergency_restore_terminal();
+    if crashed {
+        emergency_message(&format!("Sorry! Nano crashed!  Code: {}.  Please report a bug.\n", signal));
+    } else {
+        emergency_message("Received SIGHUP or SIGTERM\n");
+    }
+    let app_ptr = EMERGENCY_APP.load(Ordering::SeqCst);
+    if !app_ptr.is_null() {
+        let app = unsafe { &*app_ptr };
+        for lock in &app.locks {
+            if let Some(path) = lock {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        if !app.settings.restricted {
+            for doc in &app.buffers {
+                if doc.modified {
+                    let base = if doc.filename.as_os_str().is_empty() {
+                        PathBuf::from(format!("nano.{}", std::process::id()))
+                    } else {
+                        doc.filename.clone()
+                    };
+                    emergency_write_buffer(doc, &base);
+                }
+            }
+        }
+        let _ = app;
+    }
+    unsafe { libc::_exit(1); }
+}
+
+extern "C" fn handle_hupterm(signal: libc::c_int) {
+    emergency_die(signal, false);
+}
+
+extern "C" fn handle_crash(signal: libc::c_int) {
+    emergency_die(signal, true);
+}
+
+fn install_emergency_signals() {
+    unsafe {
+        libc::signal(libc::SIGINT, libc::SIG_IGN);
+        libc::signal(libc::SIGQUIT, libc::SIG_IGN);
+        let mut action: libc::sigaction = std::mem::zeroed();
+        libc::sigemptyset(&mut action.sa_mask);
+        action.sa_flags = 0;
+        action.sa_sigaction = handle_hupterm as *const () as libc::sighandler_t;
+        libc::sigaction(libc::SIGHUP, &action, std::ptr::null_mut());
+        libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut());
+        action.sa_sigaction = handle_crash as *const () as libc::sighandler_t;
+        action.sa_flags = libc::SA_RESETHAND;
+        libc::sigaction(libc::SIGSEGV, &action, std::ptr::null_mut());
+        libc::sigaction(libc::SIGABRT, &action, std::ptr::null_mut());
+    }
+}
+
+fn clear_emergency_signals() {
+    EMERGENCY_APP.store(std::ptr::null_mut(), Ordering::SeqCst);
+    unsafe {
+        for sig in [libc::SIGHUP, libc::SIGTERM, libc::SIGSEGV, libc::SIGABRT] {
+            libc::signal(sig, libc::SIG_DFL);
+        }
+        libc::signal(libc::SIGINT, libc::SIG_DFL);
+        libc::signal(libc::SIGQUIT, libc::SIG_DFL);
+    }
+}
 
 pub fn run(cli: Cli, cfg: Config) -> i32 {
     if !io::stdout().is_terminal() {
