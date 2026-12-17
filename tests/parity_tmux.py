@@ -75,8 +75,8 @@ def reset_workdir(files):
 SCENARIOS = []
 
 
-def scenario(name, files, keys, args="", size=(80, 24), stdin_text=None):
-    SCENARIOS.append((name, files, keys, args, size, stdin_text))
+def scenario(name, files, keys, args="", size=(80, 24), stdin_text=None, target="f.txt"):
+    SCENARIOS.append((name, files, keys, args, size, stdin_text, target))
 
 
 BASE = "alpha beta\ngamma alpha\nbeta\n"
@@ -119,6 +119,32 @@ scenario("write_and_reopen", {"f.txt": "alpha\nbeta\n"}, [K("C-o"), K("Enter"), 
 scenario("write_prompt_edit", {"f.txt": "alpha\n"}, [K("C-o"), K("End"), T(".new"), K("Enter"), K("C-x")])
 
 
+# ---- extended scenarios ----
+scenario("read_insert", {"f.txt": "alpha\n", "g.txt": "NEW\n"}, [K("C-r"), T("g.txt"), K("Enter")])
+scenario("read_new_buffer", {"f.txt": "alpha\n", "g.txt": "NEW\nMORE\n"}, [K("C-r"), K("M-f"), T("g.txt"), K("Enter")])
+scenario("execute_echo", {"f.txt": "alpha\n"}, [K("C-t"), T("printf 'hello\\n'"), K("Enter")])
+scenario("execute_fail", {"f.txt": "alpha\n"}, [K("C-t"), T("false"), K("Enter")])
+scenario("multibuffer_switch", {"f.txt": "alpha\n", "g.txt": "gamma\n"}, [T("X"), K("M-."), T("Y"), K("M-,")], target="f.txt g.txt")
+scenario("multibuffer_close", {"f.txt": "alpha\n", "g.txt": "gamma\n"}, [K("M-."), K("C-x")], target="f.txt g.txt")
+scenario("save_direct", {"f.txt": "alpha\n"}, [T("X"), K("C-s")])
+scenario("smart_home", {"f.txt": "    indented line\n"}, [K("End"), K("Home"), T("X"), K("Home"), T("Y")], args="-A")
+scenario("autoindent", {"f.txt": "  fn x() {\n  }\n"}, [K("Down"), K("End"), K("Enter"), T("body")], args="-i")
+scenario("tabstospaces", {"f.txt": "abc\n"}, [K("Tab"), T("x"), K("Enter"), K("Tab"), K("Tab"), T("y")], args="-E -T4")
+scenario("cut_to_end", {"f.txt": "hello world\nnext\n"}, [K("C-e"), K("Left"), K("Left"), K("C-k"), K("Down"), K("C-u")], args="-k")
+scenario("view_mode", {"f.txt": "alpha\nbeta\n"}, [T("X"), K("C-k"), K("Enter"), K("M-u")], args="-v")
+scenario("anchor_jump", {"f.txt": "one\ntwo\nthree\nfour\n"}, [K("M-Insert"), K("Down"), K("Down"), K("M-Insert"), K("Up"), K("M-PPage"), K("M-NPage")])
+scenario("macro_record", {"f.txt": "one\n"}, [K("M-:"), T("ab"), K("Enter"), K("M-u"), K("M-:"), K("M-;")])
+scenario("verbatim_hex", {"f.txt": "x\n"}, [K("C-e"), K("M-v"), T("00e9"), K("Space"), T("!")])
+scenario("complete_word", {"f.txt": "configuration\nconfig\n"}, [K("Down"), K("C-e"), K("C-]")])
+scenario("justify_para", {"f.txt": "one two three four five six seven eight nine ten eleven twelve thirteen fourteen\n\nnext paragraph stays short\n"}, [K("C-j")], size=(60, 24))
+scenario("bracket_jump", {"f.txt": "f(a, (b + c), d) end\n"}, [K("C-a"), K("Right"), K("M-]")])
+scenario("search_replace_backwards", {"f.txt": "alpha x alpha y alpha\n"}, [K("C-e"), K("M-r"), K("M-b"), T("alpha"), K("Enter"), T("A"), K("Enter"), K("y"), K("y")])
+scenario("toggle_autoindent", {"f.txt": "  abc\n"}, [K("M-i"), K("C-e"), K("Enter"), T("x")])
+scenario("toggles_more", {"f.txt": "one\ntwo\n"}, [K("M-h"), K("M-y"), K("M-m")])
+scenario("delete_to_eof", {"f.txt": "one\ntwo\nthree\n"}, [K("Down"), K("Right"), K("M-t")])
+scenario("zap_region", {"f.txt": "abcdef\n"}, [K("C-6"), K("Right"), K("Right"), K("M-DC")])
+
+
 def main():
     if not os.path.exists(NANOMD):
         print(f"missing {NANOMD}; run cargo build first")
@@ -128,13 +154,13 @@ def main():
         return 2
     filt = sys.argv[1] if len(sys.argv) > 1 else ""
     passed = failed = 0
-    for name, files, keys, args, size, _ in SCENARIOS:
+    for name, files, keys, args, size, _, target in SCENARIOS:
         if filt and filt not in name:
             continue
         reset_workdir(files)
-        a, aa = run(NANO, TMP, "f.txt", keys, size, args)
+        a, aa = run(NANO, TMP, target, keys, size, args)
         reset_workdir(files)
-        b, bb = run(NANOMD_CMD, TMP, "f.txt", keys, size, args)
+        b, bb = run(NANOMD_CMD, TMP, target, keys, size, args)
         if a == b and aa == bb:
             print(f"OK   {name}")
             passed += 1

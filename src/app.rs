@@ -317,6 +317,7 @@ pub struct App {
     pub rows_report: bool,
     pub center_on_restore: bool,
     pub write_backup_persist: bool,
+    pub more_than_one: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -417,6 +418,14 @@ fn char_len(input: &str) -> usize {
     input.chars().count()
 }
 
+fn line_phrase(n: usize) -> String {
+    format!("{} {}", n, if n == 1 { "line" } else { "lines" })
+}
+
+fn output_line_count(s: &str) -> usize {
+    if s.is_empty() { 0 } else if s.ends_with('\n') { s.matches('\n').count() } else { s.matches('\n').count() + 1 }
+}
+
 fn reported_lines(doc: &Document) -> usize {
     let trailing_empty = doc.lines.last().map(|l| l.is_empty()).unwrap_or(false) && doc.lines.len() >= 1;
     if trailing_empty { doc.lines.len() - 1 } else { doc.lines.len() }
@@ -477,6 +486,7 @@ impl App {
             rows_report: false,
             center_on_restore: false,
             write_backup_persist: false,
+            more_than_one: cli.files.len() > 1,
         };
         // Load command-line files (or start with one empty buffer).
         let mut files = cli.files.clone();
@@ -543,7 +553,7 @@ impl App {
             }
             let n = reported_lines(&doc);
             doc.modified = true;
-            return (doc, ViewState::default(), None, format!("[ Read {} lines from stdin ]", n), false);
+            return (doc, ViewState::default(), None, format!("[ Read {} ]", line_phrase(n)), false);
         }
         let path = PathBuf::from(&fa.path);
         let exists = path.exists();
@@ -571,7 +581,7 @@ impl App {
         }
         let n = reported_lines(&doc);
         let (msg, err) = if exists && !self.settings.noread {
-            (format!("[ Read {} lines ]", n), false)
+            (format!("[ Read {} ]", line_phrase(n)), false)
         } else {
             ("[ New File ]".to_string(), false)
         };
@@ -736,12 +746,7 @@ impl App {
     }
 
     fn editable(&mut self) -> bool {
-        if self.settings.view {
-            self.set_status("View mode (read-only)");
-            false
-        } else {
-            true
-        }
+        !self.settings.view
     }
 
     pub fn ensure_highlight(&mut self) {
@@ -922,7 +927,7 @@ impl App {
                     self.cutbuffer = cb;
                     match out {
                         CutOutcome::Cut => { self.after_edit(); self.wipe_status(); }
-                        CutOutcome::Nothing => self.set_status("Nothing was cut"),
+                        CutOutcome::Nothing => self.set_status("[ Nothing was cut ]"),
                     }
                 }
             }
@@ -931,7 +936,7 @@ impl App {
                 let out = self.doc_mut().copy(&mut cb, &opts);
                 self.cutbuffer = cb;
                 if out == CutOutcome::Nothing {
-                    self.set_status("Copied nothing");
+                    self.set_status("[ Copied nothing ]");
                 } else {
                     self.wipe_status();
                 }
@@ -941,7 +946,7 @@ impl App {
                     let cb = self.cutbuffer.clone();
                     match self.doc_mut().paste(&cb, &opts) {
                         Ok(()) => { self.after_edit(); self.wipe_status(); }
-                        Err(e) => self.set_status(e),
+                        Err(e) => self.set_status(format!("[ {} ]", e)),
                     }
                 }
             }
@@ -951,6 +956,7 @@ impl App {
                     let comment = self.syntax_comment();
                     if self.doc_mut().justify_with_width(&opts, comment.as_deref(), false, edit_w) {
                         self.after_edit();
+                        self.set_status("[ Justified paragraph ]");
                     }
                 }
             }
@@ -959,8 +965,9 @@ impl App {
                     let comment = self.syntax_comment();
                     if self.doc_mut().justify_with_width(&opts, comment.as_deref(), true, edit_w) {
                         self.after_edit();
+                        self.set_status("[ Justified entire file ]");
                     } else {
-                        self.set_status("Nothing to justify");
+                        self.set_status("[ Nothing to justify ]");
                     }
                 }
             }
@@ -970,14 +977,10 @@ impl App {
             }
             GoToLine => self.open_goto_prompt(),
             Undo => {
-                if self.editable() {
-                    if self.doc_mut().undo() { self.after_edit(); self.set_status("[ Undid addition ]"); } else { self.set_status("Nothing to undo"); }
-                }
+                if self.doc_mut().undo() { self.after_edit(); self.set_status("[ Undid addition ]"); } else { self.set_status("[ Nothing to undo ]"); }
             }
             Redo => {
-                if self.editable() {
-                    if self.doc_mut().redo() { self.after_edit(); self.set_status("[ Redid addition ]"); } else { self.set_status("Nothing to redo"); }
-                }
+                if self.doc_mut().redo() { self.after_edit(); self.set_status("[ Redid addition ]"); } else { self.set_status("[ Nothing to redo ]"); }
             }
             Mark => { self.doc_mut().toggle_mark(); self.mark_from_shift = false; }
             Left => self.doc_mut().move_left(),
@@ -1035,12 +1038,12 @@ impl App {
                     let mut cb = std::mem::take(&mut self.cutbuffer);
                     let out = self.doc_mut().cut_till_eof(&mut cb, &opts);
                     self.cutbuffer = cb;
-                    if out == CutOutcome::Nothing { self.set_status("Nothing was cut"); } else { self.after_edit(); }
+                    if out == CutOutcome::Nothing { self.set_status("[ Nothing was cut ]"); } else { self.after_edit(); self.wipe_status(); }
                 }
             }
             Zap => {
                 if self.editable() {
-                    if self.doc_mut().zap(&opts) == CutOutcome::Nothing { self.set_status("Nothing was cut"); } else { self.after_edit(); }
+                    if self.doc_mut().zap(&opts) == CutOutcome::Nothing { self.set_status("[ Nothing was cut ]"); } else { self.after_edit(); self.wipe_status(); }
                 }
             }
             Verbatim => {
@@ -1063,19 +1066,18 @@ impl App {
             }
             Complete => {
                 if self.editable() {
-                    if self.doc_mut().complete_word(&opts) { self.after_edit(); } else { self.set_status("No completion available"); }
+                    if self.doc_mut().complete_word(&opts) { self.after_edit(); self.wipe_status(); } else { self.set_status("[ No completion available ]"); }
                 }
             }
             WordCount => self.show_word_count(),
             RecordMacro => {
                 if self.recording {
                     self.recording = false;
-                    let n = self.recorded.len();
-                    self.set_status(format!("[ Recorded {} keystrokes ]", n));
+                    self.set_status("[ Stopped recording ]");
                 } else {
                     self.recorded.clear();
                     self.recording = true;
-                    self.set_status("[ Recording macro... ]");
+                    self.set_status("[ Recording a macro... ]");
                 }
             }
             RunMacro => {
@@ -1096,9 +1098,21 @@ impl App {
                     }
                 }
             }
-            Anchor => { self.doc_mut().toggle_anchor(); }
-            PrevAnchor => { if !self.doc_mut().move_prev_anchor() { self.set_status("No anchor before this position"); } }
-            NextAnchor => { if !self.doc_mut().move_next_anchor() { self.set_status("No anchor after this position"); } }
+            Anchor => {
+                self.doc_mut().toggle_anchor();
+                let placed = self.doc().anchors.get(self.doc().cursor.line).copied().unwrap_or(false);
+                self.set_status(if placed { "[ Placed anchor ]" } else { "[ Removed anchor ]" });
+            }
+            PrevAnchor => {
+                if self.doc_mut().move_prev_anchor() { self.set_status("[ Jumped to anchor ]"); }
+                else if self.doc().anchors.iter().any(|a| *a) { self.set_status("[ No anchor before this position ]"); }
+                else { self.set_status("[ There are no anchors ]"); }
+            }
+            NextAnchor => {
+                if self.doc_mut().move_next_anchor() { self.set_status("[ Jumped to anchor ]"); }
+                else if self.doc().anchors.iter().any(|a| *a) { self.set_status("[ No anchor after this position ]"); }
+                else { self.set_status("[ There are no anchors ]"); }
+            }
             Spell => self.run_spell(),
             Linter => self.run_linter(),
             Formatter => self.run_formatter(),
@@ -1196,7 +1210,9 @@ impl App {
         let cur = self.current as isize;
         self.current = (((cur + delta) % n as isize + n as isize) % n as isize) as usize;
         self.edit_counter = self.edit_counter.wrapping_add(1);
-        self.wipe_status();
+        let name = if self.doc().filename.as_os_str().is_empty() { "New Buffer".to_string() } else { self.doc().filename.to_string_lossy().to_string() };
+        let lines = reported_lines(self.doc());
+        self.set_status(format!("[ {} -- {} ]", name, line_phrase(lines)));
     }
 
     fn request_close_current(&mut self) {
@@ -1246,7 +1262,9 @@ impl App {
         }
         self.edit_counter = self.edit_counter.wrapping_add(1);
         self.highlight = None;
-        self.wipe_status();
+        let name = if self.doc().filename.as_os_str().is_empty() { "New Buffer".to_string() } else { self.doc().filename.to_string_lossy().to_string() };
+        let lines = reported_lines(self.doc());
+        self.set_status(format!("[ {} -- {} ]", name, line_phrase(lines)));
     }
 
     fn close_buffer_without_saving(&mut self) {
@@ -1406,7 +1424,7 @@ impl App {
             _ => "",
         };
         self.rows_report = true;
-        self.set_status(format!("[ Wrote {} lines{} ]", lines, suffix));
+        self.set_status(format!("[ Wrote {}{} ]", line_phrase(lines), suffix));
         self.edit_counter = self.edit_counter.wrapping_add(1);
         self.preview.dirty = true;
         self.confirm_needed_after_save = None;
@@ -1714,6 +1732,7 @@ impl App {
                     self.buffers.push(d);
                     self.views.push(ViewState::default());
                     self.locks.push(None);
+                    self.more_than_one = true;
                     self.current = self.buffers.len() - 1;
                     self.edit_counter += 1;
                     self.highlight = None;
@@ -1724,12 +1743,11 @@ impl App {
                         self.doc_mut().insert_text(&stdout, &opts);
                         self.after_edit();
                     }
-                    if !out.status.success() && !stderr.is_empty() {
-                        self.set_error(stderr);
-                    } else if stdout.is_empty() {
-                        self.set_status("[ Command executed ]");
+                    if !out.status.success() {
+                        self.set_error("[ Error: --- ]");
                     } else {
-                        self.wipe_status();
+                        let n = output_line_count(&stdout);
+                        self.set_status(format!("[ Read {} ]", line_phrase(n)));
                     }
                 }
             }
@@ -2369,16 +2387,17 @@ impl App {
             self.buffers.push(incoming);
             self.views.push(ViewState::default());
             self.locks.push(if self.settings.locking { self.create_lock(&path) } else { None });
+            self.more_than_one = true;
             self.current = self.buffers.len() - 1;
             self.edit_counter += 1;
             self.highlight = None;
-            self.set_status(format!("[ Read {} lines ]", reported_lines(&self.buffers[self.current])));
+            self.set_status(format!("[ Read {} ]", line_phrase(reported_lines(&self.buffers[self.current]))));
         } else {
             let opts = self.edit_opts();
             let n = reported_lines(&incoming);
             self.doc_mut().insert_text(&text, &opts);
             self.after_edit();
-            self.set_status(format!("[ Inserted {} lines ]", n));
+            self.set_status(format!("[ Read {} ]", line_phrase(n)));
         }
     }
 

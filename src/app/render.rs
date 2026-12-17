@@ -317,7 +317,7 @@ impl App {
         let cols = screen.width as usize;
         let w = |s: &str| display_width(s);
         let doc = self.doc();
-        let multi = self.buffers.len() > 1 && matches!(mode, Mode::Edit | Mode::Preview | Mode::Prompt(_) | Mode::ConfirmReplace(_));
+        let multi = self.more_than_one && matches!(mode, Mode::Edit | Mode::Preview | Mode::Prompt(_) | Mode::ConfirmReplace(_));
         let upperleft = if multi { format!("[{}/{}]", self.current + 1, self.buffers.len()) } else { BRANDING.to_string() };
         let mut prefix = "";
         let mut path: String;
@@ -906,19 +906,27 @@ impl App {
         };
         let step;
         let per_row = if main_style {
-            let pr = if cols < 78 { (cols / 10).max(1) } else { (cols / 13).min(7).max(1) };
-            step = if cols < 78 { (cols / pr).max(1) } else { 13 };
+            let pr = if cols >= 78 {
+                (cols / 13).min(7).max(1)
+            } else if cols >= 55 {
+                5.min((cols / 10).max(1))
+            } else {
+                (cols / 10).max(1)
+            };
+            step = if cols >= 78 { 13 } else { (cols / pr).max(1) };
             pr
         } else {
             step = (cols / per_row.max(1)).max(1);
             per_row
         };
+        let is_main_menu = matches!(mode, Mode::Edit);
         for (ry, row) in [(hy, row1), (hy + 1, row2)] {
             if ry >= l.height {
                 continue;
             }
             for i in 0..per_row {
-                let Some((key, label)) = row.get(i) else { break };
+                let Some((key, raw_label)) = row.get(i) else { break };
+                let label = if is_main_menu && ry == hy + 1 && i == 0 && self.buffers.len() > 1 { "Close" } else { *raw_label };
                 let x = i * step;
                 let max_x = ((i + 1) * step).min(cols);
                 paint_entry(screen, ry, x, key, label, max_x, key_style, func_style);

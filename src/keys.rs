@@ -223,10 +223,10 @@ pub fn chord_of(ev: &KeyEvent) -> Option<String> {
                 let up = c.to_ascii_uppercase();
                 return Some(match up {
                     ' ' => "^Space".into(),
-                    '/' | '_' | '-' => "^_".into(),
-                    '\\' => "^\\".into(),
-                    ']' => "^]".into(),
-                    '^' => "^^".into(),
+                    '/' | '_' | '-' | '7' => "^_".into(),
+                    '\\' | '4' => "^\\".into(),
+                    ']' | '5' => "^]".into(),
+                    '^' | '6' => "^^".into(),
                     '@' => "^@".into(),
                     _ => format!("^{}", up),
                 });
@@ -554,6 +554,9 @@ mod tests {
         assert_eq!(chord(KeyCode::Left, KeyModifiers::ALT), "M-Left");
         assert_eq!(chord(KeyCode::Char(' '), KeyModifiers::CONTROL), "^Space");
         assert_eq!(chord(KeyCode::Char('/'), KeyModifiers::CONTROL), "^_");
+        // Legacy terminal encoding for Ctrl-\\ and Ctrl-] arrives as Ctrl-4/Ctrl-5.
+        assert_eq!(chord(KeyCode::Char('4'), KeyModifiers::CONTROL), "^\\");
+        assert_eq!(chord(KeyCode::Char('5'), KeyModifiers::CONTROL), "^]");
         assert_eq!(chord(KeyCode::Char('_'), KeyModifiers::CONTROL), "^_");
         assert_eq!(chord(KeyCode::BackTab, KeyModifiers::SHIFT), "Sh-Tab");
         assert_eq!(chord(KeyCode::Delete, KeyModifiers::CONTROL), "^Del");
