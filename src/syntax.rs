@@ -6,7 +6,65 @@ use crate::config::{ColorRule, SyntaxDef};
 use crate::style::Style;
 
 fn posix_to_rust(pattern: &str) -> String {
-    pattern.replace("\\<", "\\b").replace("\\>", "\\b")
+    // Translate POSIX ERE quirks to Rust regex:
+    //  * \< and \> are word boundaries;
+    //  * inside a bracket expression POSIX treats backslash literally, while
+    //    Rust regex uses it as an escape (so a trailing "\]" would otherwise
+    //    swallow the closing bracket).
+    let mut out = String::new();
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '\\' && i + 1 < chars.len() && (chars[i + 1] == '<' || chars[i + 1] == '>') {
+            out.push_str("\\b");
+            i += 2;
+            continue;
+        }
+        if c == '[' {
+            out.push('[');
+            i += 1;
+            if i < chars.len() && chars[i] == '^' {
+                out.push('^');
+                i += 1;
+            }
+            if i < chars.len() && chars[i] == ']' {
+                out.push_str("\\]");
+                i += 1;
+            }
+            while i < chars.len() && chars[i] != ']' {
+                if chars[i] == '[' && i + 1 < chars.len() && chars[i + 1] == ':' {
+                    // Copy a POSIX class such as [:alpha:] verbatim.
+                    out.push('[');
+                    i += 1;
+                    while i < chars.len() {
+                        out.push(chars[i]);
+                        if chars[i] == ':' && i + 1 < chars.len() && chars[i + 1] == ']' {
+                            out.push(']');
+                            i += 2;
+                            break;
+                        }
+                        i += 1;
+                    }
+                    continue;
+                }
+                if chars[i] == '\\' {
+                    out.push_str("\\\\");
+                } else {
+                    out.push(chars[i]);
+                }
+                i += 1;
+            }
+            if i < chars.len() && chars[i] == ']' {
+                out.push(']');
+                i += 1;
+            }
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
 }
 
 fn compile_rule(pattern: &str, insensitive: bool) -> Option<Regex> {
@@ -213,6 +271,17 @@ mod tests {
         assert_eq!(hl[2][4].fg, Some(Color::Ansi(2)));
         assert_eq!(hl[2][7].fg, None);
         assert_eq!(hl[3][0].fg, None);
+    }
+
+    #[test]
+    fn posix_bracket_backslash_translation() {
+        let p = "'([^'\\]|\\\\.)*'|\"([^\"\\]|\\\\.)*\"";
+        let r = posix_to_rust(p);
+        let re = Regex::new(&r).unwrap();
+        assert!(re.is_match("x = \"hello\""));
+        let posix = Regex::new(&posix_to_rust("\\<def\\>")).unwrap();
+        assert!(posix.is_match("def x"));
+        assert!(!posix.is_match("define"));
     }
 
     #[test]

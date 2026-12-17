@@ -4,16 +4,13 @@ use std::io::{self, Write};
 use std::path::PathBuf;
 
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 use crate::document::{EditOpts, Pos};
 use crate::image_render;
-use crate::keys;
 use crate::markdown;
-use crate::preview::{GraphicsProtocol, ImageBlock, ImageMode, Line, PreviewConfig, PreviewRow};
-use crate::settings::Settings;
+use crate::preview::{ImageMode, PreviewConfig, PreviewRow};
 use crate::style::{Color, Style};
-use crate::ui::{display_width, fit_width, Renderer, Screen};
+use crate::ui::{display_width, fit_width, Screen};
 
 use super::{App, BrowserState, HelpState, Layout, Mode, PaintImage, PreviewRowVisual, Prompt, PromptKind, BRANDING};
 
@@ -85,18 +82,6 @@ const SEARCH_HELP_2: &[(&str, &str)] = &[
     ("^C", "Cancel"),
     ("M-R", "Reg.exp."),
     ("^R", "Replace"),
-    ("^N", "Newer"),
-];
-const REPLACE_HELP_1: &[(&str, &str)] = &[
-    ("^G", "Help"),
-    ("M-C", "Case Sens"),
-    ("M-B", "Backwards"),
-    ("^P", "Older"),
-];
-const REPLACE_HELP_2: &[(&str, &str)] = &[
-    ("^C", "Cancel"),
-    ("M-R", "Reg.exp."),
-    ("^R", "No Replace"),
     ("^N", "Newer"),
 ];
 const REPLACEWITH_HELP_1: &[(&str, &str)] = &[("^G", "Help"), ("^P", "Older")];
@@ -176,6 +161,57 @@ impl App {
         for (line_idx, line) in doc.lines.iter().enumerate() {
             if !self.settings.softwrap {
                 rows.push(VisRow { line: line_idx, start: 0, end: line.len() });
+                continue;
+            }
+            if self.settings.atblanks {
+                // Wrap before the word that would cross the right edge, leaving
+                // trailing blanks on the previous row (nano's --atblanks).
+                let mut start = 0usize;
+                let mut disp = 0usize;
+                let mut word_width = 0usize;
+                let mut ws_end: Option<usize> = None; // end of last whitespace run (next word start)
+                let mut ws_end_disp = 0usize;
+                for (idx, ch) in line.char_indices() {
+                    let w = char_width(ch, disp, &opts).max(1);
+                    let is_space = ch == ' ' || ch == '\t';
+                    if !is_space && disp > 0 && disp + w > width && ws_end.is_some() && ws_end != Some(start) {
+                        let cut = ws_end.unwrap();
+                        rows.push(VisRow { line: line_idx, start, end: cut });
+                        start = cut;
+                        disp = word_width + w;
+                        let _ = ws_end_disp;
+                        ws_end = None;
+                        word_width = disp;
+                        continue;
+                    }
+                    if is_space {
+                        if disp + w > width && disp > 0 {
+                            rows.push(VisRow { line: line_idx, start, end: idx + ch.len_utf8() });
+                            start = idx + ch.len_utf8();
+                            disp = 0;
+                            word_width = 0;
+                            ws_end = None;
+                            continue;
+                        }
+                        disp += w;
+                        ws_end = Some(idx + ch.len_utf8());
+                        ws_end_disp = disp;
+                        word_width = 0;
+                    } else {
+                        disp += w;
+                        word_width += w;
+                    }
+                    // Safety: if a single unbreakable token exceeds a whole row, hard-split it.
+                    if word_width > width {
+                        let cut = idx + ch.len_utf8();
+                        rows.push(VisRow { line: line_idx, start, end: cut });
+                        start = cut;
+                        disp = 0;
+                        word_width = 0;
+                        ws_end = None;
+                    }
+                }
+                rows.push(VisRow { line: line_idx, start, end: line.len() });
                 continue;
             }
             let mut start = 0usize;
@@ -315,12 +351,21 @@ impl App {
         let style = self.settings.colors.title;
         screen.fill_row(y, style);
         let cols = screen.width as usize;
+        if let Mode::Browser(b) = mode {
+            let mut path = b.path.to_string_lossy().to_string();
+            if !path.ends_with('/') { path.push('/'); }
+            let text = format!("DIR: {}", path);
+            let tw = display_width(&text);
+            let x = cols.saturating_sub(tw) / 2;
+            screen.put_str(x as u16, y, &text, style, cols as u16);
+            return;
+        }
         let w = |s: &str| display_width(s);
         let doc = self.doc();
         let multi = self.more_than_one && matches!(mode, Mode::Edit | Mode::Preview | Mode::Prompt(_) | Mode::ConfirmReplace(_));
         let upperleft = if multi { format!("[{}/{}]", self.current + 1, self.buffers.len()) } else { BRANDING.to_string() };
         let mut prefix = "";
-        let mut path: String;
+        let path: String;
         let mut state = String::new();
         let mut stateflags_special = false;
         let mut modified_marker = false;
@@ -361,7 +406,7 @@ impl App {
         let prefixlen = if prefix.is_empty() { 0 } else { w(prefix) + 1 };
         let state_w = if stateflags_special { 7 } else { w(&state) };
         let mut statelen = if state.is_empty() { 0 } else { state_w + 2 };
-        let mut pathlen = w(&path) + if !state.is_empty() { 1 } else { 0 };
+        let pathlen = w(&path) + if !state.is_empty() { 1 } else { 0 };
         let pluglen0 = if state.is_empty() && !stateflags_special && !self.settings.view && !self.settings.restricted { w("Modified") + 3 } else { 0 };
         let mut verlen = verlen0;
         let mut pluglen = pluglen0;
@@ -638,38 +683,53 @@ impl App {
         let margin = if self.settings.linenumbers { self.margin_width() } else { 0 };
         let text_x = margin as u16;
         let cols = self.edit_cols(l);
-        let rows = h.max(1);
         let entries = &b.entries;
-        let total = entries.len();
-        // Two columns, filled column-major like nano.
-        let col0 = b.col_offset;
-        let mut items: Vec<(usize, usize, usize)> = Vec::new(); // (entry index, col, row)
-        for c in 0..2usize {
-            let cidx = col0 + c;
-            for r in 0..rows {
-                let idx = cidx * rows + r;
-                if idx < total {
-                    items.push((idx, c, r));
+        let n = entries.len();
+        let (ncols, cell_w) = super::browser_grid(entries, cols.max(1));
+        let total_rows = (n + ncols.max(1) - 1) / ncols.max(1);
+        let sel_row = b.selected / ncols.max(1);
+        let mut top = b.col_offset;
+        if top >= total_rows { top = 0; }
+        if sel_row < top {
+            top = sel_row;
+        } else if sel_row >= top + h {
+            top = sel_row + 1 - h;
+        }
+        let sel_style = self.settings.colors.selected;
+        for r in 0..h {
+            let y = l.edit_top + r as u16;
+            let row_idx = top + r;
+            if row_idx >= total_rows { break; }
+            for c in 0..ncols {
+                let idx = row_idx * ncols + c;
+                if idx >= n { break; }
+                let e = &entries[idx];
+                let x = text_x as usize + c * cell_w;
+                if x >= text_x as usize + cols { break; }
+                let cell_max = (x + cell_w).min(text_x as usize + cols);
+                let mut style = Style::new();
+                if e.is_dir {
+                    style = style.fg(Color::Ansi(12)).bold();
+                }
+                if idx == b.selected {
+                    style = style.overlay(sel_style);
+                    // Fill the selected cell so the highlight is a solid bar.
+                    for xx in x..cell_max.saturating_sub(1) {
+                        screen.set(xx as u16, y, " ", Style::new().overlay(sel_style));
+                    }
+                }
+                let meta = super::browser_meta(e);
+                let mw = display_width(&meta);
+                let meta_x = (x + cell_w).saturating_sub(2 + mw).max(x);
+                let name_max = meta_x.saturating_sub(x).max(1);
+                let name = fit_width(&e.name, name_max);
+                let name_trim = name.trim_end();
+                screen.put_str_clipped(x as u16, y, name_trim, style, (x + name_max) as u16);
+                if meta_x >= x && meta_x + mw <= cell_max {
+                    let meta_style = if idx == b.selected { style.overlay(sel_style) } else { style };
+                    screen.put_str_clipped(meta_x as u16, y, &meta, meta_style, (meta_x + mw) as u16);
                 }
             }
-        }
-        let half = (cols / 2).max(1);
-        let sel_style = self.settings.colors.selected;
-        for (idx, c, r) in items {
-            let e = &entries[idx];
-            let y = l.edit_top + r as u16;
-            let x = text_x + if c == 0 { 0 } else { half as u16 };
-            let max_x = if c == 0 { text_x + half as u16 } else { l.width };
-            let mut style = Style::new();
-            if e.is_dir {
-                style = style.fg(Color::Ansi(12));
-            }
-            if idx == b.selected {
-                style = style.overlay(sel_style);
-            }
-            let name = if e.is_dir && e.name != ".." { format!("{}/", e.name) } else { e.name.clone() };
-            let shown = fit_width(&name, max_x.saturating_sub(x) as usize);
-            screen.put_str_clipped(x, y, shown.trim_end(), style, max_x.saturating_sub(x));
         }
     }
 
@@ -697,13 +757,7 @@ impl App {
                 Mode::ConfirmReplace(_) => {
                     self.paint_confirm_replace(screen, y);
                 }
-                _ => {
-                    if !self.status.is_empty() {
-                        let style = if self.status_is_error { self.settings.colors.error } else { self.settings.colors.status };
-                        let msg = fit_width(&self.status, l.width as usize);
-                        screen.put_str(0, y, &msg, style, l.width);
-                    }
-                }
+                _ => {}
             }
         }
     }
@@ -797,10 +851,8 @@ impl App {
         screen.fill_row(y, style);
         let cols = screen.width as usize;
         let label_w = display_width(label);
-        let lw = label_w.min(cols);
-        screen.put_str_clipped(0, y, &fit_width(label, label_w).chars().take_while(|_| true).collect::<String>(), style, cols as u16);
-        // The above is just label truncated to the screen; now compute input window.
         let avail = cols.saturating_sub(label_w);
+        screen.put_str_clipped(0, y, &fit_width(label, cols), style, cols as u16);
         let (visible, cursor_cells) = prompt_window(input, cursor, avail);
         if avail > 0 {
             screen.put_str_clipped(label_w as u16, y, &visible, style, cols as u16);
@@ -820,7 +872,8 @@ impl App {
         let doc = self.doc();
         let opts = self.edit_opts();
         let name = if doc.filename.as_os_str().is_empty() { "(nameless)".to_string() } else { doc.filename.to_string_lossy().to_string() };
-        let mut left = format!("{}{}", name, if doc.modified { " *" } else { "  " });
+        let pad = if display_width(&name) + 19 > cols { 0 } else { 2 };
+        let mut left = format!("{}{}{}", " ".repeat(pad), name, if doc.modified { " *" } else { "  " });
         if self.rows_report {
             left.push_str(&format!(" ({} lines)", doc.lines.len()));
         }
@@ -888,7 +941,13 @@ impl App {
         }
         let (row1, row2, per_row, main_style): (&[(&str, &str)], &[(&str, &str)], usize, bool) = match mode {
             Mode::Help(_) => (HELP_HELP_1, HELP_HELP_2, 6, true),
-            Mode::Browser(_) => (BROWSER_HELP_1, BROWSER_HELP_2, 6, true),
+            Mode::Browser(b) => {
+                if b.dir_input.is_some() {
+                    (&[("^G", "Help")][..], &[("^C", "Cancel")][..], 1, false)
+                } else {
+                    (BROWSER_HELP_1, BROWSER_HELP_2, 6, true)
+                }
+            }
             Mode::Preview => (PREVIEW_HELP_1, PREVIEW_HELP_2, 4, false),
             Mode::ConfirmReplace(_) => (CONFIRM_REPLACE_HELP_1, CONFIRM_REPLACE_HELP_2, 3, false),
             Mode::Prompt(p) => match &p.kind {
@@ -910,8 +969,10 @@ impl App {
                 (cols / 13).min(7).max(1)
             } else if cols >= 55 {
                 5.min((cols / 10).max(1))
-            } else {
+            } else if cols >= 30 {
                 (cols / 10).max(1)
+            } else {
+                3.min((cols / 7).max(1))
             };
             step = if cols >= 78 { 13 } else { (cols / pr).max(1) };
             pr
@@ -928,7 +989,7 @@ impl App {
                 let Some((key, raw_label)) = row.get(i) else { break };
                 let label = if is_main_menu && ry == hy + 1 && i == 0 && self.buffers.len() > 1 { "Close" } else { *raw_label };
                 let x = i * step;
-                let max_x = ((i + 1) * step).min(cols);
+                let max_x = if i + 1 == per_row { cols } else { ((i + 1) * step).min(cols) };
                 paint_entry(screen, ry, x, key, label, max_x, key_style, func_style);
             }
         }

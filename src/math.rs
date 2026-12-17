@@ -66,10 +66,6 @@ impl MBox {
         self.rows.iter().map(|r| r.len()).max().unwrap_or(0)
     }
 
-    fn height(&self) -> usize {
-        self.rows.len().max(1)
-    }
-
     fn normalize(mut self) -> Self {
         if self.rows.is_empty() {
             self.rows.push(vec![]);
@@ -113,20 +109,6 @@ impl MBox {
         Self { rows, baseline: b.baseline }
     }
 
-    fn pad_left(self, n: usize) -> Self {
-        let b = self.normalize();
-        if n == 0 {
-            return b;
-        }
-        let mut rows = Vec::with_capacity(b.rows.len());
-        for row in b.rows {
-            let mut r = Vec::with_capacity(row.len() + n);
-            r.extend(std::iter::repeat(Cell::blank()).take(n));
-            r.extend(row);
-            rows.push(r);
-        }
-        Self { rows, baseline: b.baseline }
-    }
 }
 
 fn concat(boxes: Vec<MBox>) -> MBox {
@@ -152,19 +134,6 @@ fn concat(boxes: Vec<MBox>) -> MBox {
         }
     }
     MBox { rows, baseline: top }.normalize()
-}
-
-fn stack_above(base: MBox, above: MBox) -> MBox {
-    let base = base.normalize();
-    let above = above.normalize();
-    let w = base.width().max(above.width());
-    let base_baseline = base.baseline;
-    let a = above.pad_center(w);
-    let b = base.pad_center(w);
-    let top_h = a.rows.len();
-    let mut rows = a.rows;
-    rows.extend(b.rows);
-    MBox { rows, baseline: top_h + base_baseline }.normalize()
 }
 
 fn stack_below(base: MBox, below: MBox) -> MBox {
@@ -403,7 +372,7 @@ fn is_binary_or_relation(op: &str) -> bool {
         op,
         "+" | "−" | "-" | "=" | "<" | ">" | "≤" | "≥" | "≠" | "≈" | "≡" | "∼" | "→" | "←" | "↔"
             | "⇒" | "⇐" | "⇔" | "∈" | "∉" | "⊂" | "⊃" | "⊆" | "⊇" | "×" | "·" | "÷" | "±" | "∓"
-            | "∧" | "∨" | "∩" | "∪" | "⊕" | "⊗" | "≃" | "≅" | ":=" | "→" | "↦" | "∣" | "∥" | "⊥"
+            | "∧" | "∨" | "∩" | "∪" | "⊕" | "⊗" | "≃" | "≅" | ":=" | "↦" | "∣" | "∥" | "⊥"
     )
 }
 

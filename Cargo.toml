@@ -3,7 +3,7 @@ name = "nanomd"
 version = "0.1.0"
 edition = "2021"
 description = "A pixel-faithful GNU nano 7.2 remake in Rust with rendered GitHub Markdown, Mermaid, KaTeX math and terminal images"
-license = "MIT"
+license = "GPL-3.0-or-later"
 repository = "https://github.com/local/nanomd"
 default-run = "nanomd"
 

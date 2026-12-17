@@ -2,7 +2,6 @@
 
 mod render;
 
-use std::collections::HashMap;
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,13 +19,12 @@ use crate::config::{Config, SyntaxDef};
 use crate::document::{CutBuffer, CutOutcome, Document, EditOpts, FileFormat, Pos};
 use crate::image_render;
 use crate::keys::{self, Action, KeyMaps, Menu};
-use crate::markdown;
-use crate::options::{Cli, FileArg, SearchStart};
-use crate::preview::{GraphicsProtocol, ImageBlock, ImageMode, Line, PreviewConfig, PreviewDoc, PreviewRow};
+use crate::options::{Cli, FileArg};
+use crate::preview::{GraphicsProtocol, ImageBlock, ImageMode, Line};
 use crate::settings::Settings;
-use crate::style::{Color, Style};
+use crate::style::Style;
 use crate::syntax;
-use crate::ui::{display_width, Renderer, Screen};
+use crate::ui::{display_width, Renderer};
 
 pub const BRANDING: &str = "GNU nano 7.2";
 
@@ -145,6 +143,8 @@ impl Prompt {
 pub struct BrowserEntry {
     pub name: String,
     pub is_dir: bool,
+    pub is_parent: bool,
+    pub size: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -264,12 +264,11 @@ pub struct Layout {
 }
 
 #[derive(Debug, Clone)]
-struct HighlightCache {
+pub(crate) struct HighlightCache {
     edit_counter: u64,
     buffer: usize,
     no_syntax: bool,
     forced: Option<String>,
-    syntax_name: Option<String>,
     syntax_comment: Option<String>,
     linter: Option<String>,
     formatter: Option<String>,
@@ -297,7 +296,7 @@ pub struct App {
     pub edit_counter: u64,
     pub show_whitespace: bool,
     pub mark_from_shift: bool,
-    pub highlight: Option<HighlightCache>,
+    pub(crate) highlight: Option<HighlightCache>,
     pub search_history: Vec<String>,
     pub replace_history: Vec<String>,
     pub execute_history: Vec<String>,
@@ -523,6 +522,10 @@ impl App {
                 app.buffers[i] = doc;
             }
         }
+        if app.settings.minibar {
+            app.status.clear();
+            app.status_is_error = false;
+        }
         if !startup_warnings.is_empty() {
             app.status = startup_warnings[0].clone();
             app.status_is_error = true;
@@ -626,6 +629,7 @@ impl App {
             };
             if let Some((a, _)) = res {
                 doc.set_cursor(a);
+                self.wipe_status();
             }
         } else if let Some(line) = fa.line {
             let target = doc.resolve_line(line);
@@ -667,6 +671,7 @@ impl App {
             trimblanks: s.trimblanks,
             fill: s.fill,
             quotestr: s.quotestr.clone(),
+            atblanks: s.atblanks,
         }
     }
 
@@ -716,7 +721,8 @@ impl App {
     }
 
     fn page_rows(&self) -> usize {
-        self.layout().edit_h.saturating_sub(1).max(1) as usize
+        let h = self.layout().edit_h;
+        if self.settings.jumpyscrolling { (h / 2).max(1) as usize } else { h.saturating_sub(1).max(1) as usize }
     }
 
     // ----- status -----
@@ -740,6 +746,13 @@ impl App {
     }
 
     fn after_edit(&mut self) {
+        if self.settings.breaklonglines && !self.settings.view {
+            let width = self.edit_width();
+            let opts = self.edit_opts();
+            if self.doc_mut().hard_wrap_current(&opts, width) {
+                self.wipe_status();
+            }
+        }
         self.edit_counter = self.edit_counter.wrapping_add(1);
         self.preview.dirty = true;
         self.doc_mut().clamp_cursor();
@@ -766,7 +779,6 @@ impl App {
         let filename = self.buffers[self.current].filename.to_string_lossy().to_string();
         let syn = syntax::match_syntax(&self.syntaxes, &filename, &first_line, self.settings.syntax_override.as_deref());
         let info = (
-            syn.map(|s| s.name.clone()),
             syn.and_then(|s| s.comment.clone()),
             syn.and_then(|s| s.linter.clone()),
             syn.and_then(|s| s.formatter.clone()),
@@ -781,16 +793,11 @@ impl App {
             buffer: self.current,
             no_syntax: self.settings.no_syntax,
             forced: self.settings.syntax_override.clone(),
-            syntax_name: info.0,
-            syntax_comment: info.1,
-            linter: info.2,
-            formatter: info.3,
+            syntax_comment: info.0,
+            linter: info.1,
+            formatter: info.2,
             styles,
         });
-    }
-
-    fn find_syntax(&self, filename: &str, first_line: &str) -> Option<&SyntaxDef> {
-        syntax::match_syntax(&self.syntaxes, filename, first_line, self.settings.syntax_override.as_deref())
     }
 
     fn syntax_comment(&self) -> Option<String> {
@@ -899,6 +906,7 @@ impl App {
                     self.doc_mut().clear_mark();
                     self.mark_from_shift = false;
                     self.after_edit();
+                    if self.settings.constantshow { self.wipe_status(); }
                 }
             }
         }
@@ -906,6 +914,9 @@ impl App {
 
     fn dispatch_action(&mut self, action: Action) {
         use Action::*;
+        if self.settings.constantshow && matches!(action, Left | Right | Up | Down | WordLeft | WordRight | Home | End | PageUp | PageDown | FirstLine | LastLine | PrevBlock | NextBlock | ParaBegin | ParaEnd | ScrollUp | ScrollDown | Enter | Tab | Backspace | Delete | FindBracket) {
+            self.wipe_status();
+        }
         let opts = self.edit_opts();
         let edit_w = self.edit_width();
         let page = self.page_rows();
@@ -1156,7 +1167,7 @@ impl App {
         let totalchars = doc.total_chars();
         let ch = doc.cursor_char_offset();
         let charpct = if totalchars == 0 { 0 } else { 100 * ch / totalchars };
-        let lw = total_lines.to_string().len();
+        let lw = total_lines.to_string().len().max(2);
         let cw = totalchars.to_string().len();
         format!(
             "[ line {:>lw$}/{} ({:2}%), col {:>2}/{:<2} ({:3}%), char {:>cw$}/{} ({:2}%) ]",
@@ -1247,8 +1258,31 @@ impl App {
         self.close_current_now();
     }
 
+    fn record_position(&mut self, idx: usize) {
+        if !self.settings.positionlog || idx >= self.buffers.len() {
+            return;
+        }
+        let path = self.buffers[idx].filename.clone();
+        if path.as_os_str().is_empty() {
+            return;
+        }
+        let full = absolute_path(&path);
+        let opts = self.edit_opts();
+        let line = self.buffers[idx].cursor.line + 1;
+        let col = self.buffers[idx].cursor_display_col(&opts) + 1;
+        if line == 1 && col == 1 {
+            self.positions.retain(|(p, _, _)| *p != full);
+        } else {
+            if let Some(pos) = self.positions.iter().position(|(p, _, _)| *p == full) {
+                self.positions.remove(pos);
+            }
+            self.positions.push((full, line, col));
+        }
+    }
+
     fn close_current_now(&mut self) {
         let idx = self.current;
+        self.record_position(idx);
         self.remove_lock(idx);
         self.buffers.remove(idx);
         self.views.remove(idx);
@@ -1659,7 +1693,6 @@ impl App {
         }
         push_history(&mut self.execute_history, cmdline);
         let doc = self.doc();
-        let marked = doc.selected_range().is_some();
         let selection = doc.selected_range();
         let input_text = if pipe {
             selection.map(|(a, b)| {
@@ -2624,25 +2657,30 @@ impl App {
             pending_search: None,
         };
         self.refresh_browser(&mut state);
+        self.wipe_status();
         self.mode = Mode::Browser(state);
     }
 
     fn refresh_browser(&mut self, b: &mut BrowserState) {
         b.entries.clear();
-        if b.path.parent().is_some() {
-            b.entries.push(BrowserEntry { name: "..".into(), is_dir: true });
-        }
+        b.entries.push(BrowserEntry { name: "..".into(), is_dir: true, is_parent: true, size: 0 });
         let mut dirs = Vec::new();
         let mut files = Vec::new();
         if let Ok(rd) = std::fs::read_dir(&b.path) {
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
-                let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-                if is_dir { dirs.push(BrowserEntry { name, is_dir: true }); } else { files.push(BrowserEntry { name, is_dir: false }); }
+                let meta = e.metadata().ok();
+                let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+                let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+                if is_dir {
+                    dirs.push(BrowserEntry { name, is_dir: true, is_parent: false, size });
+                } else {
+                    files.push(BrowserEntry { name, is_dir: false, is_parent: false, size });
+                }
             }
         }
-        dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-        files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.name.cmp(&b.name)));
+        files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.name.cmp(&b.name)));
         b.entries.extend(dirs);
         b.entries.extend(files);
         if b.selected >= b.entries.len() { b.selected = b.entries.len().saturating_sub(1); }
@@ -2655,6 +2693,9 @@ impl App {
             let chord = keys::chord_of(&ev).unwrap_or_default();
             match chord.as_str() {
                 "^C" | "Esc" | "^G" | "^X" => {
+                    if chord != "^G" {
+                        self.set_status("[ Cancelled ]");
+                    }
                     self.mode = Mode::Browser(b);
                     return;
                 }
@@ -2666,7 +2707,7 @@ impl App {
                     let target = if raw.is_empty() { b.path.clone() } else { PathBuf::from(&raw) };
                     let target = if target.is_absolute() { target } else { b.path.join(target) };
                     if target.is_dir() {
-                        b.path = target;
+                        b.path = std::fs::canonicalize(&target).unwrap_or(target);
                         b.selected = 0;
                         self.refresh_browser(&mut b);
                     } else {
@@ -2733,7 +2774,8 @@ impl App {
                         let mut prompt = b.return_prompt;
                         prompt.input = chosen.to_string_lossy().to_string();
                         prompt.cursor = char_len(&prompt.input);
-                        self.mode = Mode::Prompt(prompt);
+                        self.mode = Mode::Edit;
+                        self.submit_prompt(prompt);
                     }
                 } else {
                     self.mode = Mode::Browser(b);
@@ -2741,39 +2783,40 @@ impl App {
                 return;
             }
             "Down" | "^N" => {
-                // Move down within the current column (column-major layout).
-                if b.selected + 1 < b.entries.len() && (b.selected + 1) % rows != 0 {
-                    b.selected += 1;
-                } else if b.selected + 1 < b.entries.len() {
-                    // Jump to top of next column.
-                    b.selected += 1;
+                let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
+                let n = b.entries.len();
+                if n > 0 {
+                    let col = b.selected % ncols;
+                    let next = b.selected.saturating_add(ncols);
+                    if next < n { b.selected = next; } else if col < ncols && (b.selected / ncols + 1) * ncols + col < n { b.selected = next.min(n - 1); }
                 }
             }
             "Up" | "^P" => {
-                if b.selected > 0 {
-                    b.selected -= 1;
-                }
+                let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
+                b.selected = b.selected.saturating_sub(ncols);
             }
-            "Right" | "^F" | "NextWord" => {
-                if let Some(n) = b.selected.checked_add(rows) {
-                    if n < b.entries.len() { b.selected = n; }
-                }
+            "Right" | "^F" => {
+                let n = b.entries.len();
+                if b.selected + 1 < n { b.selected += 1; }
             }
             "Left" | "^B" => {
-                if b.selected >= rows { b.selected -= rows; }
+                b.selected = b.selected.saturating_sub(1);
             }
             "PgDn" | "^V" | "F8" => {
-                let n = (b.selected + rows * 2).min(b.entries.len().saturating_sub(1));
-                b.selected = n;
+                let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
+                let rows = self.layout().edit_h.max(1) as usize;
+                let n = b.entries.len();
+                b.selected = (b.selected + ncols * rows).min(n.saturating_sub(1));
             }
             "PgUp" | "^Y" | "F7" | "Bsp" => {
-                let n = b.selected.saturating_sub(rows * 2);
-                b.selected = n;
+                let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
+                let rows = self.layout().edit_h.max(1) as usize;
+                b.selected = b.selected.saturating_sub(ncols * rows);
             }
             "Home" | "M-\\" | "^Home" => b.selected = 0,
             "End" | "M-/" | "^End" => b.selected = b.entries.len().saturating_sub(1),
             "/" | "^_" | "M-G" => {
-                b.dir_input = Some(BrowserDirInput { input: b.path.to_string_lossy().to_string(), cursor: char_len(&b.path.to_string_lossy()) });
+                b.dir_input = Some(BrowserDirInput { input: String::new(), cursor: 0 });
             }
             "^L" | "^R" => {
                 self.refresh_browser(&mut b);
@@ -2799,12 +2842,14 @@ impl App {
                 }
             }
         }
-        // Keep the selected column visible (two columns at a time).
-        let col = b.selected / rows;
-        if col < b.col_offset {
-            b.col_offset = col;
-        } else if col > b.col_offset + 1 {
-            b.col_offset = col.saturating_sub(1);
+        // Scroll the grid so the selected row is visible.
+        let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
+        let sel_row = b.selected / ncols.max(1);
+        let visible_rows = rows;
+        if sel_row < b.col_offset {
+            b.col_offset = sel_row;
+        } else if sel_row >= b.col_offset + visible_rows {
+            b.col_offset = sel_row + 1 - visible_rows;
         }
         self.mode = Mode::Browser(b);
     }
@@ -2998,23 +3043,8 @@ impl App {
             save_history_file("execute_history", &self.execute_history);
         }
         if self.settings.positionlog {
-            let opts = self.edit_opts();
             for i in 0..self.buffers.len() {
-                let path = self.buffers[i].filename.clone();
-                if path.as_os_str().is_empty() {
-                    continue;
-                }
-                let full = absolute_path(&path);
-                let line = self.buffers[i].cursor.line + 1;
-                let col = self.buffers[i].cursor_display_col(&opts) + 1;
-                if line == 1 && col == 1 {
-                    self.positions.retain(|(p, _, _)| *p != full);
-                } else {
-                    if let Some(pos) = self.positions.iter().position(|(p, _, _)| *p == full) {
-                        self.positions.remove(pos);
-                    }
-                    self.positions.push((full, line, col));
-                }
+                self.record_position(i);
             }
             save_positions(&self.positions);
         }
@@ -3113,6 +3143,31 @@ fn make_numbered_backup(path: &Path, dir: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn browser_meta(e: &BrowserEntry) -> String {
+    if e.is_parent {
+        "(parent dir)".to_string()
+    } else if e.is_dir {
+        "(dir)".to_string()
+    } else {
+        format!("{}  B", e.size)
+    }
+}
+
+/// Compute the browser grid: (number of columns, cell width in cells).
+fn browser_grid(entries: &[BrowserEntry], cols: usize) -> (usize, usize) {
+    if entries.is_empty() {
+        return (1, 4);
+    }
+    let max_content = entries
+        .iter()
+        .map(|e| display_width(&e.name) + 1 + display_width(&browser_meta(e)))
+        .max()
+        .unwrap_or(1);
+    let cell_w = max_content + 2;
+    let ncols = (cols / cell_w.max(1)).max(1).min(entries.len());
+    (ncols, cell_w)
 }
 
 fn wrap_plain_lines(lines: &[String], width: usize) -> Vec<String> {

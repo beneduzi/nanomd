@@ -1,0 +1,82 @@
+.TH NANOMD 1 "2026" "nanomd 0.1.0" "User Commands"
+.SH NAME
+nanomd \- nano-compatible text editor with rendered Markdown, Mermaid, KaTeX and terminal images
+.SH SYNOPSIS
+.B nanomd
+.RI [ options "]] [[ " +LINE[,COLUMN] "]] " file " ...
+.SH DESCRIPTION
+.B nanomd
+is a clean-room Rust reimplementation of the GNU nano 7.2 user interface,
+key bindings, prompts, file browser and nanorc configuration language.  In
+addition to nano's features it can render the current document as GitHub
+flavoured Markdown (with Mermaid diagrams, KaTeX math and terminal images)
+using
+.B M-1
+and cycle the picture renderer using
+.B M-2.
+.SH OPTIONS
+All GNU nano 7.2 command line options are accepted, including
+.BR \-A " .. " \-0
+and their long forms, combined short flags such as
+.BR \-lS ,
+.BI +LINE[,COLUMN]
+and
+.BI +[cCrR]/ string
+start positions, and
+.B \-
+for standard input.  See
+.B nanomd \-\-help
+for the complete table.
+.SH SHORTCUTS
+.B nanomd
+implements nano's default shortcuts for editing, marking, cutting, copying,
+pasting, undo/redo, macros, anchors, word completion, comments, indentation,
+justification, searching and replacing, Go To Line, Write Out, Read File,
+Execute, the help viewer and the file browser.  The two additional shortcuts are:
+.TP
+.B M-1
+Toggle the rendered Markdown preview.
+.TP
+.B M-2
+Cycle image mode: auto, graphics, blocks, off.
+.SH CONFIGURATION
+Reads
+.IR /etc/nanorc ,
+then
+.IR ~/.nanorc ,
+.IR $XDG_CONFIG_HOME/nano/nanorc
+or
+.IR ~/.config/nano/nanorc .
+Use
+.B \-f
+to read one specific rcfile or
+.B \-I
+to ignore them.  Supported directives include set/unset, include, syntax,
+header, magic, comment, tabgives, linter, formatter, color, icolor,
+extendsyntax, bind and unbind.
+.SH PREVIEW
+The preview supports GitHub flavoured Markdown (tables, task lists,
+strikethrough, footnotes, alerts, code fences, math), Mermaid diagrams
+(vt-mermaid text layout, oxmaid SVG rasterisation, true-colour half blocks and
+native terminal graphics), KaTeX-compatible LaTeX math (katex-rs + a 2D
+terminal typesetter) and local images in PNG, JPEG, GIF and WebP.  Pictures use
+the Kitty graphics protocol, iTerm2 inline images or Sixel when available, with
+a true-colour half-block fallback.  Set
+.B NANOMD_IMAGE_PROTOCOL
+to kitty, iterm2, sixel or off to override detection.
+.SH FILES
+.TP
+.I ~/.nano/search_history
+Search history (with set historylog).
+.TP
+.I ~/.nano/replace_history
+Replacement history (with set historylog).
+.TP
+.I ~/.nano/execute_history
+Executed command history (with set historylog).
+.TP
+.I ~/.nano/filepos_history
+Saved cursor positions (with set positionlog).
+.SH SEE ALSO
+.BR nano (1),
+.BR nanorc (5)

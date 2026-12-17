@@ -3,7 +3,7 @@
 use std::io::Cursor;
 
 use base64::Engine;
-use image::{DynamicImage, GenericImageView, ImageFormat, RgbaImage};
+use image::{DynamicImage, ImageFormat, RgbaImage};
 use unicode_width::UnicodeWidthStr;
 
 use crate::preview::{GraphicsProtocol, ImageBlock, Line, PreviewConfig, Span};
@@ -124,7 +124,6 @@ pub fn image_block_halfblock_lines(block: &ImageBlock, max_width: usize) -> Vec<
         img = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Triangle);
     }
     let (w, h) = img.dimensions();
-    let indent = max_width.saturating_sub(w as usize) / 2;
     let mut lines = Vec::new();
     let mut y = 0u32;
     while y < h {
@@ -171,9 +170,6 @@ pub fn image_block_halfblock_lines(block: &ImageBlock, max_width: usize) -> Vec<
     lines
 }
 
-fn cur_fg_unused() -> Option<Color> {
-    None
-}
 
 /// Detect picture support from environment variables.
 pub fn detect_protocol() -> Option<GraphicsProtocol> {

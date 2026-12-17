@@ -20,7 +20,9 @@ without a TTY.
 | `math.rs` | KaTeX (via `katex-rs` MathML) → 2D Unicode terminal typesetting. |
 | `markdown.rs` | GitHub-flavoured Markdown → `PreviewDoc`. |
 | `app.rs` | Interactive state machine: prompts, menus, buffers, command dispatch, every nano command + preview. |
+| `app/render.rs` | Chrome, editor, prompt, browser, help and preview painting onto `ui::Screen`. |
 | `main.rs` | CLI entry, config load, terminal setup/teardown, exit codes. |
+| `tests/*.py` | tmux PTY parity tests against GNU nano 7.2, preview and feature suites. |
 
 ## Data flow
 

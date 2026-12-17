@@ -145,6 +145,33 @@ scenario("delete_to_eof", {"f.txt": "one\ntwo\nthree\n"}, [K("Down"), K("Right")
 scenario("zap_region", {"f.txt": "abcdef\n"}, [K("C-6"), K("Right"), K("Right"), K("M-DC")])
 
 
+scenario("opt_minibar", {"f.txt": BASE}, [K("Down"), K("Right"), K("Right")], args="--minibar")
+scenario("opt_zero", {"f.txt": BASE}, [T("X"), K("Down"), K("Down")], args="-0")
+scenario("opt_nohelp", {"f.txt": BASE}, [T("X"), K("Down")], args="-x")
+scenario("opt_constantshow", {"f.txt": BASE}, [K("Down"), K("Right"), K("Right")], args="-c")
+scenario("opt_linenumbers", {"f.txt": BASE}, [K("Down"), K("Right")], args="-l")
+scenario("opt_guidestripe", {"f.txt": BASE}, [T("hello")], args="-l -J 10")
+scenario("opt_plusline", {"f.txt": BASE}, [T(">")], args="+2,3")
+scenario("opt_plussearch", {"f.txt": BASE}, [T(">")], args="+/alpha")
+scenario("opt_plussearch2", {"f.txt": BASE}, [T(">")], args="+?alpha")
+scenario("opt_tabsize", {"f.txt": "a\nb\n"}, [K("C-e"), K("Tab"), T("x")], args="-T 2")
+scenario("opt_tabspaces", {"f.txt": "a\n"}, [K("C-e"), K("Tab"), T("x")], args="-E -T 4")
+scenario("opt_fill_justify", {"f.txt": "one two three four five six seven eight nine ten eleven twelve\n"}, [K("C-j")], args="-r 30")
+scenario("opt_atblanks_wrap", {"f.txt": "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda\n"}, [K("M-s")], args="-S -a")
+
+
+scenario("browser_open", {"f.txt": BASE}, [K("C-o"), K("C-t")])
+scenario("browser_pick", {"f.txt": BASE}, [K("C-o"), K("C-t"), K("Right"), K("Enter")])
+scenario("browser_goto_dir", {"f.txt": BASE}, [K("C-o"), K("C-t"), K("C-/"), T("."), K("Enter")])
+scenario("browser_goto_dir_cancel", {"f.txt": BASE}, [K("C-o"), K("C-t"), K("C-/"), K("C-c")])
+
+
+scenario("opt_atblanks_softwrap", {"f.txt": "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda\n"}, [K("Down"), K("Up")], args="-S -a", size=(25, 10))
+scenario("opt_hard_wrap", {"f.txt": ""}, [T("alpha "), S(0.12), T("beta "), S(0.12), T("gamma "), S(0.12), T("delta "), S(0.12), T("epsilon "), S(0.12), T("zeta "), S(0.12), T("eta "), S(0.12), T("theta")], args="-b -r 20")
+scenario("opt_hard_wrap_trim", {"f.txt": ""}, [T("alpha "), S(0.12), T("beta "), S(0.12), T("gamma "), S(0.12), T("delta "), S(0.12), T("epsilon "), S(0.12), T("zeta "), S(0.12), T("eta "), S(0.12), T("theta")], args="-b -M -r 20")
+scenario("opt_jumpyscroll", {"f.txt": "\n".join(str(i) for i in range(1, 30)) + "\n"}, [K("Next")], args="-j")
+
+
 def main():
     if not os.path.exists(NANOMD):
         print(f"missing {NANOMD}; run cargo build first")

@@ -260,7 +260,7 @@ pub fn parse_cli(args: &[String]) -> Result<Cli, String> {
     let mut i = 0usize;
     let mut end_opts = false;
 
-    let mut add_override = |cli: &mut Cli, name: &str, value: Option<String>| -> Result<(), String> {
+    let add_override = |cli: &mut Cli, name: &str, value: Option<String>| -> Result<(), String> {
         match name {
             "help" => {
                 cli.action = CliAction::Help;
@@ -304,10 +304,6 @@ pub fn parse_cli(args: &[String]) -> Result<Cli, String> {
             pending_plus = Some(arg[1..].to_string());
             i += 1;
             // A +spec can be followed by options, so resolve the file lazily.
-            let mut j = i;
-            while j < args.len() && args[j].starts_with('-') && args[j] != "-" {
-                j += 1;
-            }
             continue;
         }
         if !end_opts && arg.starts_with("--") && arg.len() > 2 {

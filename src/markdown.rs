@@ -50,7 +50,7 @@ enum Block {
     Rule,
     Html(String),
     FootnoteDef(String, Vec<Block>),
-    FrontMatter(String),
+    FrontMatter,
 }
 
 fn parse_blocks<'a, I>(it: &mut std::iter::Peekable<I>) -> Vec<Block>
@@ -157,15 +157,10 @@ where
                 out.push(Block::FootnoteDef(label.into_string(), blocks));
             }
             Event::Start(Tag::MetadataBlock(_)) => {
-                let mut raw = String::new();
                 while let Some(ev) = it.next() {
-                    match ev {
-                        Event::Text(t) => raw.push_str(&t),
-                        Event::End(_) => break,
-                        _ => {}
-                    }
+                    if matches!(ev, Event::End(_)) { break; }
                 }
-                out.push(Block::FrontMatter(raw));
+                out.push(Block::FrontMatter);
             }
             Event::Start(Tag::DefinitionListTitle) | Event::Start(Tag::DefinitionListDefinition) => {
                 let blocks = parse_blocks(it);
@@ -570,10 +565,6 @@ impl<'a> Renderer<'a> {
         self.cfg.width.saturating_sub(width_of_spans(prefix)).max(8)
     }
 
-    fn push_row(&mut self, row: PreviewRow) {
-        self.rows.push(row);
-    }
-
     fn push_line(&mut self, line: Line) {
         self.rows.push(PreviewRow::Line(line));
     }
@@ -587,11 +578,6 @@ impl<'a> Renderer<'a> {
         if need {
             self.push_line(blank_line());
         }
-    }
-
-    fn push_blank(&mut self) {
-        self.ensure_blank();
-        // ensure_blank leaves exactly one blank line when content preceded it.
     }
 
     fn footnote_number(&mut self, label: &str) -> usize {
@@ -932,7 +918,7 @@ impl<'a> Renderer<'a> {
                 }
                 self.ensure_blank();
             }
-            Block::FrontMatter(_) => {
+            Block::FrontMatter => {
                 // YAML/TOML metadata is not part of the rendered document body.
             }
             Block::FootnoteDef(label, blocks) => {
@@ -1045,7 +1031,7 @@ impl<'a> Renderer<'a> {
         };
         let mut out_lines: Vec<Line> = Vec::new();
         out_lines.push(make_line(&first_pref, vec![Span::new(b_top, border_style)]));
-        let mut push_row = |cells: &[Vec<Span>], out_lines: &mut Vec<Line>| {
+        let push_row = |cells: &[Vec<Span>], out_lines: &mut Vec<Line>| {
             let mut spans: Vec<Span> = vec![Span::new("│", border_style)];
             for j in 0..ncols {
                 let w = widths[j];

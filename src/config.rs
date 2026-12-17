@@ -615,3 +615,4 @@ unbind M-J main
         assert_eq!(c.files[0].path, "x");
     }
 }
+

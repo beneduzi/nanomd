@@ -347,7 +347,7 @@ pub fn default_action(menu: Menu, chord: &str) -> Option<Action> {
             (Menu::Help, "^Q") => Some(WhereWas),
             (Menu::Help, "M-\\") | (Menu::Help, "^Home") => Some(FirstLine),
             (Menu::Help, "M-/") | (Menu::Help, "^End") => Some(LastLine),
-            (Menu::Browser, "^T") | (Menu::Browser, "^C") => Some(Exit),
+            (Menu::Browser, "^T") => Some(Exit),
             (Menu::Browser, "^Y") | (Menu::Browser, "PgUp") | (Menu::Browser, "F7") | (Menu::Browser, "Bsp") => Some(PageUp),
             (Menu::Browser, "^V") | (Menu::Browser, "PgDn") | (Menu::Browser, "F8") | (Menu::Browser, "Space") => Some(PageDown),
             (Menu::Browser, "^P") | (Menu::Browser, "Up") => Some(Up),

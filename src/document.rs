@@ -31,6 +31,7 @@ pub struct EditOpts {
     pub trimblanks: bool,
     pub fill: i32,
     pub quotestr: String,
+    pub atblanks: bool,
 }
 
 impl Default for EditOpts {
@@ -50,6 +51,7 @@ impl Default for EditOpts {
             trimblanks: false,
             fill: -8,
             quotestr: "^([ \t]*([!#%:;>|}]|//))+".to_string(),
+            atblanks: false,
         }
     }
 }
@@ -1400,7 +1402,6 @@ impl Document {
         }
         // Search backwards through earlier text (including before the cursor on this line).
         let mut best: Option<String> = None;
-        let mut seen_any = false;
         'outer: for l in (0..=line).rev() {
             let hay_end = if l == line { start } else { self.lines[l].len() };
             let hay = &self.lines[l][..hay_end];
@@ -1421,14 +1422,12 @@ impl Document {
                 let word = &hay[begin..end];
                 if word.starts_with(&prefix) && word.len() > prefix.len() {
                     best = Some(word.to_string());
-                    seen_any = true;
                     if l == line {
                         // keep searching for an earlier match on this line; most recent wins only if none? break for recency
                         break 'outer;
                     }
                     break 'outer;
                 }
-                let _ = seen_any;
                 i = j;
             }
         }
@@ -1439,6 +1438,90 @@ impl Document {
         self.modified = true;
         self.cut_cont = false;
         true
+    }
+
+    /// Hard-wrap the current line at the fill width (`--breaklonglines`).
+    /// This is called as part of the edit that made the line overlong, so it
+    /// deliberately does not push a separate undo snapshot.
+    pub fn hard_wrap_current(&mut self, opts: &EditOpts, screen_width: usize) -> bool {
+        let mut wrapped_any = false;
+        let target = if opts.fill > 0 {
+            opts.fill as usize
+        } else {
+            screen_width.saturating_sub((-opts.fill).max(0) as usize)
+        }
+        .max(8);
+        let tabsize = opts.tabsize.max(1);
+        let mut line_idx = self.cursor.line;
+        let mut guard = 0;
+        while line_idx < self.lines.len() {
+            guard += 1;
+            if guard > 500 {
+                break;
+            }
+            let line = self.lines[line_idx].clone();
+            // Find where the line first exceeds the target display width.
+            let mut disp = 0usize;
+            let mut cut: Option<usize> = None;
+            let mut last_blank: Option<usize> = None;
+            let mut last_blank_disp = 0usize;
+            for (idx, ch) in line.char_indices() {
+                let w = if ch == '\t' { tabsize - (disp % tabsize) } else if ch.is_control() { 2 } else { unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0).max(1) };
+                if disp + w > target && disp > 0 {
+                    // Prefer the last blank before the overflow point so words
+                    // are not split (nano's hard-wrap behaviour).
+                    cut = Some(last_blank.filter(|b| *b > 0).unwrap_or(idx));
+                    break;
+                }
+                disp += w;
+                if ch == ' ' || ch == '\t' {
+                    last_blank = Some(idx + ch.len_utf8());
+                    last_blank_disp = disp;
+                }
+            }
+            let _ = last_blank_disp;
+            let Some(cut) = cut else { break };
+            if cut == 0 || cut >= line.len() {
+                break;
+            }
+            wrapped_any = true;
+            let mut left = line[..cut].to_string();
+            if opts.trimblanks {
+                while left.ends_with(' ') || left.ends_with('\t') {
+                    left.pop();
+                }
+            }
+            let right = line[cut..].to_string();
+            let left_len = left.len();
+            self.lines[line_idx] = left;
+            self.lines.insert(line_idx + 1, right);
+            self.anchors.insert(line_idx + 1, false);
+            self.sync_anchors();
+            let cur = self.cursor;
+            if cur.line == line_idx && cur.col >= cut {
+                self.cursor = Pos { line: line_idx + 1, col: cur.col - cut };
+            } else if cur.line > line_idx {
+                self.cursor.line += 1;
+            }
+            // In auto-indent mode, keep the continuation line's indentation.
+            if opts.autoindent {
+                let indent: String = self.lines[line_idx].chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+                if !indent.is_empty() && !self.lines[line_idx + 1].starts_with(&indent) {
+                    self.lines[line_idx + 1].insert_str(0, &indent);
+                    if self.cursor.line == line_idx + 1 {
+                        self.cursor.col += indent.len();
+                    }
+                }
+            }
+            self.cursor.col = self.cursor.col.min(self.lines[self.cursor.line].len());
+            if self.cursor.line == line_idx {
+                // The cursor stayed on the left side; no need to re-process it.
+                break;
+            }
+            line_idx += 1;
+            let _ = left_len;
+        }
+        wrapped_any
     }
 
     pub fn word_count(&self, marked_only: bool) -> Option<WordCount> {
@@ -1544,7 +1627,7 @@ impl Document {
             let first = &working[a];
             let prefix = self.quote_prefix(first, opts, comment);
             let mut words: Vec<String> = Vec::new();
-            let mut line_prefix_for_all = prefix.clone();
+            let line_prefix_for_all = prefix.clone();
             for line in &working[a..=b] {
                 let mut body = line.as_str();
                 if !line_prefix_for_all.is_empty() && body.starts_with(&line_prefix_for_all) {
@@ -1600,7 +1683,6 @@ impl Document {
             }
             working.splice(a..=b, out);
             delta += new_len - old_len;
-            let _ = line_prefix_for_all;
         }
         if working == original {
             return false;
