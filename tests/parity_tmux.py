@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""PTY/tmux parity tests: drives GNU nano 7.2 and nanomd with identical keys
+and compares the resulting terminal screens line by line.
+
+Run:  python3 tests/parity_tmux.py [scenario-name-substring]
+Requires: tmux and the system `nano` (7.2).
+"""
+import difflib
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+NANOMD = os.path.join(ROOT, "target", "debug", "nanomd")
+NANO = os.environ.get("NANOMD_PARITY_NANO", "nano --ignorercfiles")
+NANOMD_CMD = f"{NANOMD} -I"
+SESS = "nanomd_parity"
+
+
+def tmux(*args):
+    return subprocess.run(["tmux", *args], capture_output=True, text=True)
+
+
+def run(prog, workdir, files, keys, size=(80, 24), extra_args="", pre_delay=0.35):
+    tmux("kill-session", "-t", SESS)
+    cmd = f"cd {workdir} && {prog} {extra_args} {files}".strip()
+    tmux("new-session", "-d", "-s", SESS, "-x", str(size[0]), "-y", str(size[1]), cmd)
+    time.sleep(pre_delay)
+    for k in keys:
+        if isinstance(k, tuple):
+            typ, val = k
+            if typ == "text":
+                tmux("send-keys", "-t", SESS, "-l", val)
+            elif typ == "key":
+                tmux("send-keys", "-t", SESS, val)
+            elif typ == "sleep":
+                time.sleep(val)
+        else:
+            tmux("send-keys", "-t", SESS, "-l", k)
+        time.sleep(0.055)
+    time.sleep(0.22)
+    cap = tmux("capture-pane", "-t", SESS, "-p").stdout
+    alive = tmux("has-session", "-t", SESS).returncode == 0
+    tmux("kill-session", "-t", SESS)
+    return [l.rstrip() for l in cap.splitlines()], alive
+
+
+def K(s):
+    return ("key", s)
+
+
+def T(s):
+    return ("text", s)
+
+
+def S(s):
+    return ("sleep", s)
+
+
+TMP = "/tmp/nanomd_parity_tests"
+
+
+def reset_workdir(files):
+    shutil.rmtree(TMP, ignore_errors=True)
+    os.makedirs(TMP, exist_ok=True)
+    for name, content in files.items():
+        path = os.path.join(TMP, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(content)
+
+
+SCENARIOS = []
+
+
+def scenario(name, files, keys, args="", size=(80, 24), stdin_text=None):
+    SCENARIOS.append((name, files, keys, args, size, stdin_text))
+
+
+BASE = "alpha beta\ngamma alpha\nbeta\n"
+
+scenario("insert_nav", {"f.txt": "alpha\nbeta gamma\n"}, [T("X"), K("Down"), K("End"), T("!"), K("Home"), T(">"), K("C-e"), T("?"), K("Up"), K("C-a"), K("Right"), T("Z")])
+scenario("backspace_delete", {"f.txt": "alpha beta\ngamma\n"}, [K("C-e"), K("BSpace"), K("BSpace"), K("DC"), K("C-a"), K("DC"), K("C-a"), K("BSpace"), K("Down"), K("DC")])
+scenario("newlines_join", {"f.txt": "one\ntwo\nthree\n"}, [K("C-e"), K("Enter"), K("Enter"), T("x"), K("Up"), K("C-a"), K("BSpace"), K("DC"), K("DC")])
+scenario("cut_paste_lines", {"f.txt": "one\ntwo\nthree\nfour\n"}, [K("C-k"), K("C-k"), K("Down"), K("C-u")])
+scenario("cut_paste_region", {"f.txt": "abcdef\nsecond\n"}, [K("C-6"), K("Right"), K("Right"), K("Right"), K("C-k"), K("C-e"), K("C-u")])
+scenario("copy_paste", {"f.txt": "hello world\nsecond line\n"}, [K("C-6"), K("Right"), K("Right"), K("Right"), K("Right"), K("Right"), K("M-6"), K("C-e"), T(" "), K("C-u")])
+scenario("undo_redo", {"f.txt": "alpha\nbeta\n"}, [T("XYZ"), K("Enter"), T("new"), K("M-u"), K("M-u"), K("M-e"), K("M-e")])
+scenario("tab_backspace", {"f.txt": "abc\ndef\n"}, [K("Tab"), T("x"), K("Home"), K("Tab"), K("C-e"), K("Enter"), K("Tab"), T("y")])
+scenario("delete_word", {"f.txt": "hello big world\nnext line\n"}, [K("C-e"), K("M-BSpace"), K("M-BSpace"), K("C-a"), K("M-d")])
+scenario("word_motion", {"f.txt": "foo bar  baz\nqux quux\n"}, [K("C-Right"), K("C-Right"), T("X"), K("C-Left"), T("Y"), K("C-e"), K("C-Right")])
+scenario("search_fwd", {"f.txt": BASE}, [K("C-w"), T("alpha"), K("Enter"), K("M-w"), K("M-w")])
+scenario("search_bwd", {"f.txt": BASE}, [K("C-q"), T("alpha"), K("Enter"), K("M-q")])
+scenario("search_wrap", {"f.txt": BASE}, [K("C-w"), T("beta"), K("Enter"), K("M-w"), K("M-w")])
+scenario("search_regex", {"f.txt": BASE}, [K("C-w"), K("M-r"), T("a[a-z]+a"), K("Enter")])
+scenario("search_prompt_flags", {"f.txt": BASE}, [K("C-w"), K("M-c"), K("M-r"), K("M-b")])
+scenario("search_fail", {"f.txt": BASE}, [K("C-w"), T("zzz"), K("Enter")])
+scenario("goto_line", {"f.txt": BASE}, [K("M-g"), T("2,4"), K("Enter")])
+scenario("goto_text_toggle", {"f.txt": BASE}, [K("M-g"), K("C-t"), T("gamma"), K("Enter")])
+scenario("replace_yes_no", {"f.txt": BASE}, [K("M-r"), T("alpha"), K("Enter"), T("X"), K("Enter"), K("y"), K("n"), K("y")])
+scenario("replace_all", {"f.txt": BASE}, [K("M-r"), T("beta"), K("Enter"), T("B"), K("Enter"), K("a")])
+scenario("replace_cancel", {"f.txt": BASE}, [K("M-r"), T("alpha"), K("Enter"), T("X"), K("Enter"), K("C-c")])
+scenario("replace_no_match", {"f.txt": BASE}, [K("M-r"), T("zzz"), K("Enter"), T("Q"), K("Enter")])
+scenario("exit_confirm", {"f.txt": BASE}, [T("X"), K("C-x")])
+scenario("exit_cancel", {"f.txt": BASE}, [T("X"), K("C-x"), K("C-c")])
+scenario("exit_no", {"f.txt": BASE}, [T("X"), K("C-x"), K("n")])
+scenario("write_prompt_toggles", {"f.txt": BASE}, [K("C-o"), K("M-d"), K("M-a"), K("M-b")])
+scenario("read_prompt_toggles", {"f.txt": BASE}, [K("C-r"), K("M-f"), K("M-n")])
+scenario("read_prompt_toggles2", {"f.txt": BASE}, [K("C-r"), K("M-n")])
+scenario("execute_prompt_toggles", {"f.txt": BASE}, [K("C-t"), K("M-f"), K("M-\\")])
+scenario("goto_prompt_text", {"f.txt": BASE}, [K("M-g"), K("C-t"), K("M-c")])
+scenario("prompt_cancel", {"f.txt": BASE}, [K("C-w"), T("abc"), K("C-c")])
+scenario("toggles_basic", {"f.txt": BASE}, [K("M-n"), K("M-c"), K("M-p")])
+scenario("toggles_wrap", {"f.txt": "a very long line " * 8 + "\n"}, [K("M-s"), K("M-i"), K("M-k"), K("M-l"), K("M-o")])
+scenario("line_numbers_wrap", {"f.txt": "first line\n" + "long word " * 12 + "\nlast\n"}, [K("M-n"), K("M-s")])
+scenario("write_and_reopen", {"f.txt": "alpha\nbeta\n"}, [K("C-o"), K("Enter"), K("C-x")])
+scenario("write_prompt_edit", {"f.txt": "alpha\n"}, [K("C-o"), K("End"), T(".new"), K("Enter"), K("C-x")])
+
+
+def main():
+    if not os.path.exists(NANOMD):
+        print(f"missing {NANOMD}; run cargo build first")
+        return 2
+    if shutil.which("tmux") is None:
+        print("tmux is required")
+        return 2
+    filt = sys.argv[1] if len(sys.argv) > 1 else ""
+    passed = failed = 0
+    for name, files, keys, args, size, _ in SCENARIOS:
+        if filt and filt not in name:
+            continue
+        reset_workdir(files)
+        a, aa = run(NANO, TMP, "f.txt", keys, size, args)
+        reset_workdir(files)
+        b, bb = run(NANOMD_CMD, TMP, "f.txt", keys, size, args)
+        if a == b and aa == bb:
+            print(f"OK   {name}")
+            passed += 1
+        else:
+            failed += 1
+            print(f"FAIL {name} (alive nano={aa} nanomd={bb})")
+            for line in difflib.unified_diff(a, b, "nano", "nanomd", lineterm=""):
+                print("   " + line)
+    print(f"\n{passed} passed, {failed} failed")
+    return 0 if failed == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

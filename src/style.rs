@@ -133,7 +133,7 @@ impl Default for InterfaceColors {
             status: reverse,
             error: Style::new().bold().fg(Color::Ansi(7)).bg(Color::Ansi(1)),
             key: reverse,
-            function: reverse,
+            function: Style::new(),
         }
     }
 }

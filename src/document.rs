@@ -248,6 +248,32 @@ impl Document {
         self.display_col_at(&self.lines[self.cursor.line], self.cursor.col, opts)
     }
 
+    /// Byte column on `line` corresponding to a 0-based display column.
+    pub fn col_for_display(&self, line: usize, target: usize, opts: &EditOpts) -> usize {
+        let l = self.lines.get(line).map(|s| s.as_str()).unwrap_or("");
+        self.byte_col_for_display(l, target, opts)
+    }
+
+    /// Place the cursor with a 1-based line and 0-based display column.
+    pub fn set_cursor_display(&mut self, line: usize, col0: usize, opts: &EditOpts) {
+        let line = line.min(self.lines.len().saturating_sub(1));
+        let col = self.byte_col_for_display(&self.lines[line], col0, opts);
+        self.cursor = Pos { line, col };
+        self.wanted_col = None;
+        self.clamp_cursor();
+    }
+
+    /// Number of characters that join-based position accounting gives for the
+    /// cursor (used by nano's constantshow status display).
+    pub fn cursor_char_offset(&self) -> usize {
+        let before: usize = self.lines.iter().take(self.cursor.line).map(|l| l.chars().count() + 1).sum();
+        before + self.cursor_char_col()
+    }
+
+    pub fn total_chars(&self) -> usize {
+        self.text().chars().count()
+    }
+
     fn byte_col_for_display(&self, line: &str, target: usize, opts: &EditOpts) -> usize {
         let tabsize = opts.tabsize.max(1);
         let mut col = 0usize;

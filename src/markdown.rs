@@ -729,7 +729,11 @@ impl<'a> Renderer<'a> {
                     let pref = if i == 0 { &first } else { &rest };
                     self.push_line(make_line(pref, content));
                 }
-                self.ensure_blank();
+                // Paragraphs inside list items stay compact; top-level paragraphs
+                // are separated by one blank line.
+                if ctx.list_depth == 0 {
+                    self.ensure_blank();
+                }
             }
             Block::Heading(level, inlines) => {
                 let (color, rule_ch): (u8, char) = match level {

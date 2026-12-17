@@ -327,7 +327,15 @@ fn color_index(name: &str) -> Result<(u8, bool, bool), String> {
 /// Parse a syntax colour spec: `fg[,bg]` with `bright*`/`light*` prefixes.
 pub fn parse_syntax_style(spec: &str) -> Result<Style, String> {
     let mut style = Style::new();
-    let parts: Vec<&str> = spec.split(',').collect();
+    let mut parts: Vec<&str> = spec.split(',').collect();
+    // Nano allows leading attribute names ("bold", "italic") before the colours.
+    loop {
+        match parts.first().copied() {
+            Some("bold") => { style.bold = true; parts.remove(0); }
+            Some("italic") => { style.italic = true; parts.remove(0); }
+            _ => break,
+        }
+    }
     let fg_name = parts.first().copied().unwrap_or("");
     let bg_name = parts.get(1).copied().unwrap_or("");
     for (idx, name) in [fg_name, bg_name].into_iter().enumerate() {
@@ -464,6 +472,12 @@ mod tests {
         assert_eq!(st.bg, Some(Color::Ansi(3)));
         assert!(st.bold);
         assert!(parse_syntax_style("nosuchcolor").is_err());
+        let st = parse_syntax_style("italic,lime").unwrap();
+        assert!(st.italic);
+        assert_eq!(st.fg, Some(Color::Ansi(148)));
+        let st = parse_syntax_style("bold,white,blue").unwrap();
+        assert!(st.bold);
+        assert_eq!((st.fg, st.bg), (Some(Color::Ansi(7)), Some(Color::Ansi(4))));
     }
 
     #[test]

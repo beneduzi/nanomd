@@ -200,6 +200,25 @@ pub fn chord_of(ev: &KeyEvent) -> Option<String> {
     };
     match ev.code {
         KeyCode::Char(c) => {
+            let code = c as u32;
+            if code == 0 {
+                return Some("^Space".into());
+            }
+            if (1..=26).contains(&code) && !alt && !ctrl {
+                return Some(format!("^{}", ((code as u8 - 1 + b'A') as char)));
+            }
+            if code == 28 && !ctrl && !alt {
+                return Some("^\\".into());
+            }
+            if code == 29 && !ctrl && !alt {
+                return Some("^]".into());
+            }
+            if code == 30 && !ctrl && !alt {
+                return Some("^^".into());
+            }
+            if code == 31 && !ctrl && !alt {
+                return Some("^_".into());
+            }
             if ctrl && !alt {
                 let up = c.to_ascii_uppercase();
                 return Some(match up {
