@@ -3,7 +3,9 @@
 A single-binary, pixel-faithful remake of **GNU nano 7.2** in Rust, with three
 capabilities nano does not have: **rendered GitHub Markdown**, **Mermaid
 diagram rendering**, and **terminal picture display** — including **KaTeX**
-math typesetting.
+math typesetting. The repository also ships the optional **Tauri GUI**
+(`nanomd-gui`, under `gui/`) that shares this core and adds a Dracula-themed
+split editor/preview, native dialogs, drag-and-drop images and PDF export.
 
 `nanomd` is an independent clean-room implementation. It reads real `.nanorc`
 files (including `/etc/nanorc` and `/usr/share/nano/*.nanorc`), accepts nano's
@@ -151,12 +153,13 @@ the image/SVG crates, and a moderately capable terminal. `tmux`, `python3` and
 GNU nano 7.2 are only needed for the optional parity test suite.
 
 ```sh
-cargo build --release
+cargo build --release        # TUI/core only (default workspace member)
 ./target/release/nanomd file.txt
 ./target/release/nanomd +42,7 notes.md
 ./target/release/nanomd +/TODO src/main.rs
 ./install.sh                 # -> ~/.local/bin/nanomd
 ./install.sh --as-nano       # also symlink ~/.local/bin/nano -> nanomd
+./install.sh --gui           # also build/install ~/.local/bin/nanomd-gui
 ```
 
 Useful preview flow:
@@ -167,6 +170,41 @@ nanomd README.md      # edit normally
 # press M-2           # cycle image mode (auto / graphics / blocks / off)
 # press q or M-1      # back to editing
 ```
+
+### GUI (Tauri)
+
+The GUI lives in `gui/`: the remote NanoMD Tauri frontend (`gui/src/`) is
+preserved, while the Rust backend (`gui/src-tauri/`, crate `nanomd-gui`) uses
+this repository's `nanomd` core (currently its nano-compatible CLI parser) and
+serves the frontend through Tauri. The TUI and core in `src/` are unchanged
+and remain the default workspace member.
+
+GUI build prerequisites on Ubuntu/Debian:
+
+```sh
+sudo apt install -y libssl-dev libdbus-1-dev libgtk-3-dev \
+  libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev librsvg2-dev \
+  patchelf libglib2.0-dev libsoup-3.0-dev
+cargo install tauri-cli --version "^2"
+```
+
+Build and run:
+
+```sh
+cd gui
+cargo tauri build --debug --no-bundle   # dev binary: ../target/debug/nanomd-gui
+cargo tauri build --bundles deb         # release .deb: ../target/release/bundle/deb/
+../target/release/nanomd-gui file.md    # after a release build
+```
+
+The GUI keeps the remote features: split editor/preview, Dracula theme,
+Editor/Split/Preview modes, offline KaTeX, Mermaid, marked GFM rendering,
+local images via the Tauri asset protocol, drag-and-drop images, native open/
+save dialogs, 80-column ruler and justification, PDF/print export and the
+GNU-nano-style shortcuts. See [gui/README.md](gui/README.md) for its shortcut
+table and details. Build/verification helper scripts are in `gui/scripts/`
+(`build_all.sh`, `verify_build.sh`, `build_compat.sh`). The GUI frontend is
+MIT-licensed (`gui/LICENSE`); the TUI/core is GPL-3.0-or-later (see License).
 
 ## Default shortcuts
 
@@ -256,11 +294,13 @@ and `#RGB`).
 All checks are reproducible:
 
 ```sh
-cargo test --lib          # 119 unit tests
-./tests/run_all.sh        # unit tests + build + tmux suites
-python3 tests/parity_tmux.py     # compares screens with real nano 7.2
-python3 tests/preview_tmux.py    # rendered Markdown/Mermaid/KaTeX/image UI
-python3 tests/feature_tmux.py    # history/position, nanorc, spell/linter/formatter, pipe, backup/append
+cargo test --lib                  # 119 TUI/core unit tests
+cargo test -p nanomd-gui          # 7 GUI backend tests (Tauri crate)
+cd gui && cargo tauri build --debug --no-bundle   # GUI compile/link check
+./tests/run_all.sh                # unit tests + build + tmux suites
+python3 tests/parity_tmux.py      # compares screens with real nano 7.2
+python3 tests/preview_tmux.py     # rendered Markdown/Mermaid/KaTeX/image UI
+python3 tests/feature_tmux.py     # history/position, nanorc, spell/linter/formatter, pipe, backup/append
 ```
 
 * **Unit tests** cover option parsing, nanorc parsing (including real
@@ -292,6 +332,13 @@ The main modules are `document` (pure editing model), `config` + `settings` +
 `options` (nano compatibility), `syntax` + `keys`, `markdown` / `mermaid` /
 `math` / `image_render` (preview pipeline), and `app` + `app/render` + `ui`
 (terminal state machine, screen buffer and diff renderer).
+
+The repository is a Cargo workspace with two packages:
+
+* root `nanomd` — TUI binary and core library (`src/`, `tests/`, `assets/`);
+* `gui/src-tauri` → `nanomd-gui` — Tauri GUI backend; its frontend assets live
+  in `gui/src/` (`index.html`, `js/`, `styles/`, vendored marked/KaTeX/Mermaid)
+  and build helpers in `gui/scripts/`.
 
 ## Compatibility notes
 
@@ -348,7 +395,9 @@ deliberate differences and limits:
 
 ## License
 
-GPL-3.0-or-later. GNU nano is a GNU Project program; this repository is an
-independent reimplementation and is not affiliated with or endorsed by the GNU
-Project. The bundled `assets/nano_help.txt` and `assets/nano_version.txt` are
-compatibility strings matching the CLI output of nano 7.2.
+GPL-3.0-or-later for the TUI/core. GNU nano is a GNU Project program; this
+repository is an independent reimplementation and is not affiliated with or
+endorsed by the GNU Project. The bundled `assets/nano_help.txt` and
+`assets/nano_version.txt` are compatibility strings matching the CLI output of
+nano 7.2. The GUI frontend under `gui/` is distributed under the MIT license
+(`gui/LICENSE`, Copyright (c) 2026 NanoMD Dev Team).

@@ -4,6 +4,14 @@
 (`src/main.rs`). The library modules are independent enough to be unit-tested
 without a TTY.
 
+The repository is a Cargo workspace with the root `nanomd` package (TUI + core)
+as the default member and `gui/src-tauri` as the `nanomd-gui` package (Tauri
+backend). The GUI's frontend assets live in `gui/src/`, use vendored browser
+libraries for HTML/KaTeX/Mermaid preview, and call Tauri IPC commands; those
+commands stay thin and reuse the root core for CLI parsing. Running
+`cargo build` / `cargo test --lib` in the repository root builds only the TUI
+package.
+
 | Module | Responsibility |
 |---|---|
 | `style.rs` | Shared `Color`/`Style`/`InterfaceColors`. |
@@ -22,6 +30,8 @@ without a TTY.
 | `app.rs` | Interactive state machine: prompts, menus, buffers, command dispatch, every nano command + preview. |
 | `app/render.rs` | Chrome, editor, prompt, browser, help and preview painting onto `ui::Screen`. |
 | `main.rs` | CLI entry, config load, terminal setup/teardown, exit codes. |
+| `gui/src/` | Tauri GUI frontend (vanilla ES modules + CSS + vendored marked/KaTeX/Mermaid). |
+| `gui/src-tauri/` | `nanomd-gui` Tauri backend crate; its commands use the root `nanomd` core (e.g. `options::parse_cli`). |
 | `tests/*.py` | tmux PTY parity tests against GNU nano 7.2, preview and feature suites. |
 
 ## Data flow

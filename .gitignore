@@ -4,3 +4,7 @@
 *~
 nano.save
 .DS_Store
+/dist
+/gui/src-tauri/target
+/gui/src-tauri/Cargo.lock
+/gui/node_modules

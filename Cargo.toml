@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "A pixel-faithful GNU nano 7.2 remake in Rust with rendered GitHub Markdown, Mermaid, KaTeX math and terminal images"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/local/nanomd"
+repository = "https://github.com/beneduzi/nanomd"
 default-run = "nanomd"
 
 [lib]
@@ -40,3 +40,8 @@ lto = "thin"
 [profile.dev]
 opt-level = 1
 debug = 1
+
+[workspace]
+members = [".", "gui/src-tauri"]
+default-members = ["."]
+resolver = "2"

@@ -1,0 +1,811 @@
+/* ═══════════════════════════════════════════════════════════════
+   NANOMD - Main Layout & Component Styles
+   Theme: Dracula (fixed dark) — variables defined in dracula.css
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── Import Fonts ── */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+/* ═══════════════════════════════
+   APP ROOT LAYOUT
+   ═══════════════════════════════ */
+
+#app-root {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--drac-bg);
+}
+
+/* ═══════════════════════════════
+   MAIN SPLIT PANE CONTAINER
+   ═══════════════════════════════ */
+
+#split-container {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+}
+
+/* ── Left Panel: Raw Editor ── */
+#editor-panel {
+  display: flex;
+  flex-direction: row;
+  width: 50%;
+  min-width: 200px;
+  background: var(--drac-bg);
+  overflow: hidden;
+  position: relative;
+  border-right: var(--divider-width) solid var(--drac-border);
+}
+
+/* ── Line Number Gutter ── */
+#line-gutter {
+  width: var(--gutter-width);
+  min-width: var(--gutter-width);
+  background: var(--drac-gutter-bg);
+  color: var(--drac-gutter-fg);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 12px 8px 12px 0;
+  text-align: right;
+  overflow: hidden;
+  user-select: none;
+  border-right: 1px solid var(--drac-border);
+  flex-shrink: 0;
+}
+
+#line-gutter .line-num {
+  display: block;
+  padding-right: 8px;
+  color: var(--drac-gutter-fg);
+  transition: color 0.1s;
+}
+
+#line-gutter .line-num.active {
+  color: var(--drac-purple);
+}
+
+/* ── Editor Wrapper (for ruler positioning) ── */
+#editor-wrapper {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ── Raw Editor Textarea ── */
+#raw-editor {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  color: var(--drac-fg);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 12px 12px 12px 12px;
+  border: none;
+  outline: none;
+  resize: none;
+  overflow-y: scroll;
+  overflow-x: auto;
+  tab-size: 4;
+  white-space: pre;
+  word-wrap: normal;
+  caret-color: var(--drac-green);
+  selection-background-color: var(--drac-selection);
+}
+
+#raw-editor::selection {
+  background: var(--drac-selection);
+}
+
+/* ── Column Ruler (80 char guide) ── */
+#column-ruler {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--drac-ruler-color);
+  pointer-events: none;
+  z-index: 5;
+  /* JS will set left position dynamically based on char width */
+}
+
+#column-ruler.hidden {
+  display: none;
+}
+
+/* ── Right Panel: Preview ── */
+#preview-panel {
+  flex: 1;
+  background: var(--drac-bg);
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 20px 28px;
+}
+
+/* ═══════════════════════════════
+   MARKDOWN PREVIEW STYLES (Dracula)
+   ═══════════════════════════════ */
+
+#preview-content {
+  font-family: var(--font-preview);
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--drac-fg);
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+/* Headings */
+#preview-content h1 {
+  color: var(--drac-purple);
+  font-size: 2em;
+  font-weight: 700;
+  margin: 0.5em 0 0.5em 0;
+  padding-bottom: 0.3em;
+  border-bottom: 2px solid var(--drac-current-line);
+}
+#preview-content h2 {
+  color: var(--drac-cyan);
+  font-size: 1.5em;
+  font-weight: 600;
+  margin: 1.2em 0 0.5em 0;
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--drac-current-line);
+}
+#preview-content h3 { color: var(--drac-green); font-size: 1.25em; font-weight: 600; margin: 1em 0 0.4em 0; }
+#preview-content h4 { color: var(--drac-yellow); font-size: 1.1em; font-weight: 600; margin: 0.9em 0 0.3em 0; }
+#preview-content h5 { color: var(--drac-orange); font-size: 1em; font-weight: 600; margin: 0.8em 0 0.3em 0; }
+#preview-content h6 { color: var(--drac-comment); font-size: 0.95em; font-weight: 600; margin: 0.7em 0 0.3em 0; }
+
+/* Paragraphs */
+#preview-content p {
+  margin: 0.7em 0;
+}
+
+/* Links */
+#preview-content a {
+  color: var(--drac-cyan);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#preview-content a:hover {
+  color: var(--drac-purple);
+}
+
+/* Inline code */
+#preview-content code {
+  background: var(--drac-current-line);
+  color: var(--drac-pink);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+/* Code blocks */
+#preview-content pre {
+  background: var(--drac-bg-dark);
+  border: 1px solid var(--drac-border);
+  border-radius: 8px;
+  padding: 16px;
+  overflow-x: auto;
+  margin: 1em 0;
+  position: relative;
+}
+#preview-content pre code {
+  background: transparent;
+  color: var(--drac-fg);
+  font-size: 13px;
+  padding: 0;
+  border-radius: 0;
+}
+
+/* Blockquotes */
+#preview-content blockquote {
+  border-left: 4px solid var(--drac-purple);
+  background: var(--drac-current-line);
+  margin: 1em 0;
+  padding: 10px 16px;
+  border-radius: 0 6px 6px 0;
+  color: var(--drac-fg);
+}
+
+/* Horizontal rules */
+#preview-content hr {
+  border: none;
+  border-top: 1px solid var(--drac-current-line);
+  margin: 2em 0;
+}
+
+/* Tables */
+#preview-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1em 0;
+  font-size: 14px;
+}
+#preview-content thead {
+  background: var(--drac-current-line);
+}
+#preview-content th {
+  color: var(--drac-cyan);
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 2px solid var(--drac-border);
+  font-weight: 600;
+}
+#preview-content td {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--drac-border);
+}
+#preview-content tbody tr:hover {
+  background: var(--drac-current-line);
+}
+
+/* Task lists */
+#preview-content ul.contains-task-list {
+  list-style: none;
+  padding-left: 0.5em;
+}
+#preview-content li.task-list-item {
+  padding-left: 0.3em;
+}
+#preview-content input[type="checkbox"] {
+  accent-color: var(--drac-purple);
+  margin-right: 0.5em;
+  width: 15px;
+  height: 15px;
+  vertical-align: middle;
+}
+
+/* Lists */
+#preview-content ul, #preview-content ol {
+  padding-left: 1.8em;
+  margin: 0.5em 0;
+}
+#preview-content li {
+  margin: 0.3em 0;
+}
+
+/* Images */
+#preview-content img {
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--drac-border);
+}
+
+/* Mermaid Diagrams */
+.mermaid {
+  background: var(--drac-bg-dark);
+  border: 1px solid var(--drac-border);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 1em 0;
+  text-align: center;
+  overflow-x: auto;
+}
+
+/* KaTeX math blocks */
+.katex-block {
+  background: var(--drac-bg-dark);
+  border: 1px solid var(--drac-border);
+  border-radius: 8px;
+  padding: 16px;
+  margin: 1em 0;
+  overflow-x: auto;
+  text-align: center;
+}
+
+/* ═══════════════════════════════
+   STATUS BAR (Nano-style)
+   ═══════════════════════════════ */
+
+#statusbar {
+  height: var(--statusbar-height);
+  min-height: var(--statusbar-height);
+  background: var(--drac-statusbar-bg);
+  border-top: 1px solid var(--drac-border);
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--drac-statusbar-fg);
+  overflow: hidden;
+  user-select: none;
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+
+.status-key {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  margin: 0 4px;
+  white-space: nowrap;
+  background: var(--drac-current-line);
+  border-radius: 6px;
+  border: 1px solid var(--drac-border);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.status-key:hover {
+  background: var(--drac-comment);
+  border-color: var(--drac-purple);
+}
+
+.status-key .key {
+  background: var(--drac-purple);
+  color: var(--drac-bg-darker);
+  padding: 0 5px;
+  font-weight: 700;
+  font-size: 11px;
+  border-radius: 3px;
+  margin-right: 6px;
+  min-width: 24px;
+  text-align: center;
+}
+
+.status-key .label {
+  color: var(--drac-fg);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.status-info {
+  margin-left: auto;
+  color: var(--drac-comment);
+  font-size: 11px;
+  white-space: nowrap;
+  padding-right: 8px;
+}
+
+.status-filename {
+  color: var(--drac-green);
+  font-size: 11px;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 0 8px;
+}
+
+.status-modified {
+  color: var(--drac-yellow);
+  font-size: 11px;
+  margin: 0 4px;
+}
+
+/* ═══════════════════════════════
+   MODAL OVERLAYS (Nano-style)
+   ═══════════════════════════════ */
+
+.modal-overlay {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--drac-modal-overlay);
+  z-index: 1000;
+  align-items: center;
+  justify-content: center;
+}
+
+.modal-overlay.active {
+  display: flex;
+}
+
+/* Nano-style card modal (search, goto line, open file, replace) */
+.nano-bar-modal {
+  width: 90%;
+  max-width: 500px;
+  background: var(--drac-modal-bg);
+  border: 1px solid var(--drac-border);
+  border-radius: 8px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+.nano-bar-modal .prompt-label {
+  color: var(--drac-cyan);
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.nano-bar-modal input {
+  width: 100%;
+  background: var(--drac-input-bg);
+  border: 1px solid var(--drac-border);
+  border-radius: 6px;
+  color: var(--drac-fg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  padding: 6px 10px;
+  outline: none;
+}
+
+.nano-bar-modal input:focus {
+  border-color: var(--drac-purple);
+}
+
+.nano-bar-modal .hint {
+  color: var(--drac-comment);
+  font-size: 11px;
+}
+
+/* Directory files popup items */
+.dir-file-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  background: transparent;
+  transition: background 0.15s, color 0.15s;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  color: var(--drac-fg);
+  text-align: left;
+}
+
+.dir-file-item:hover {
+  background: var(--drac-current-line);
+  color: var(--drac-purple);
+}
+
+.dir-file-item .file-icon {
+  font-size: 16px;
+}
+
+/* Full center modal (Help) */
+.center-modal {
+  width: 100%;
+  height: 100%;
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1000;
+  background: var(--drac-modal-overlay);
+  align-items: center;
+  justify-content: center;
+}
+
+.center-modal.active {
+  display: flex;
+}
+
+.center-modal-box {
+  background: var(--drac-modal-bg);
+  border: 1px solid var(--drac-border);
+  border-radius: 10px;
+  padding: 28px 36px;
+  max-width: 640px;
+  width: 90%;
+  max-height: 80vh;
+  overflow-y: auto;
+}
+
+.center-modal-box h2 {
+  color: var(--drac-purple);
+  margin-bottom: 16px;
+  font-family: var(--font-mono);
+  font-size: 1.1em;
+}
+
+.center-modal-box table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.center-modal-box th {
+  color: var(--drac-comment);
+  text-align: left;
+  padding: 4px 12px 4px 0;
+  font-weight: 500;
+  border-bottom: 1px solid var(--drac-border);
+}
+
+.center-modal-box td {
+  padding: 5px 12px 5px 0;
+  color: var(--drac-fg);
+  vertical-align: top;
+}
+
+.center-modal-box td:first-child {
+  font-weight: 700;
+  color: var(--drac-cyan);
+  white-space: nowrap;
+  min-width: 110px;
+}
+
+.center-modal-box .close-hint {
+  margin-top: 16px;
+  color: var(--drac-comment);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* Search highlight in editor */
+.search-highlight {
+  background: var(--drac-yellow);
+  color: var(--drac-bg);
+}
+
+/* Notification toast */
+#toast {
+  position: fixed;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  background: var(--drac-current-line);
+  border: 1px solid var(--drac-border);
+  color: var(--drac-fg);
+  padding: 8px 20px;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.2s;
+  pointer-events: none;
+  z-index: 9999;
+  white-space: nowrap;
+}
+
+#toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+#toast.success { border-color: var(--drac-green); color: var(--drac-green); }
+#toast.error   { border-color: var(--drac-red);   color: var(--drac-red);   }
+#toast.info    { border-color: var(--drac-cyan);  color: var(--drac-cyan);  }
+
+/* ═══════════════════════════════
+   PRINT / PDF EXPORT STYLES
+   ═══════════════════════════════ */
+
+@media print {
+  /* Hide all interactive UI components */
+  #editor-panel,
+  #statusbar,
+  .modal-overlay,
+  .center-modal,
+  #toast {
+    display: none !important;
+  }
+
+  /* Expand preview to take the whole page */
+  #split-container {
+    display: block !important;
+  }
+
+  #preview-panel {
+    display: block !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  #preview-content {
+    max-width: 100% !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 12pt !important;
+    line-height: 1.5 !important;
+    padding: 0 !important;
+  }
+
+  /* Reset Dracula colors for clean printing (saves ink) */
+  #preview-content h1,
+  #preview-content h2,
+  #preview-content h3,
+  #preview-content h4,
+  #preview-content h5,
+  #preview-content h6 {
+    color: #000000 !important;
+    border-bottom-color: #dddddd !important;
+  }
+
+  #preview-content pre,
+  #preview-content code {
+    background: #f4f4f4 !important;
+    color: #000000 !important;
+    border: 1px solid #cccccc !important;
+    text-shadow: none !important;
+  }
+
+  #preview-content blockquote {
+    border-left-color: #cccccc !important;
+    color: #555555 !important;
+    background: #fafafa !important;
+  }
+
+  #preview-content table th {
+    background: #eeeeee !important;
+    border-bottom: 2px solid #cccccc !important;
+  }
+
+  #preview-content table td,
+  #preview-content table th {
+    border-color: #dddddd !important;
+  }
+
+  /* Support page breaks */
+  .page-break {
+    page-break-before: always !important;
+    break-before: page !important;
+    height: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+  }
+
+  /* Force background colors/images (like code block syntax highlight) if user checks "Print background graphics" */
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+}
+
+/* Page Size Overrides (classes applied to <body> during printing) */
+body.print-a4 {
+  /* standard A4 dimensions */
+}
+@page {
+  margin: 1.5cm;
+}
+body.print-format-a4 @page { size: A4; }
+body.print-format-letter @page { size: letter; }
+body.print-format-a3 @page { size: A3; }
+
+body.print-orientation-portrait @page { size: portrait; }
+body.print-orientation-landscape @page { size: landscape; }
+
+/* Margins settings */
+body.print-margins-none @page { margin: 0; }
+body.print-margins-narrow @page { margin: 0.5cm; }
+body.print-margins-wide @page { margin: 2.5cm; }
+
+/* Custom editor visual page-break marker in editing mode */
+.page-break-marker {
+  display: block;
+  border-top: 1px dashed var(--drac-comment);
+  margin: 16px 0;
+  position: relative;
+  text-align: center;
+  opacity: 0.7;
+}
+
+.page-break-marker::after {
+  content: "✂ Quebra de Página ✂";
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--drac-bg);
+  padding: 0 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--drac-comment);
+}
+
+/* ── New Header Bar ── */
+#header-bar {
+  height: var(--header-height);
+  min-height: var(--header-height);
+  background: var(--drac-bg-dark);
+  border-bottom: 1px solid var(--drac-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  font-family: var(--font-sans);
+  user-select: none;
+}
+
+#header-bar .logo {
+  font-weight: 700;
+  color: var(--drac-purple);
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#header-bar .file-status {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--drac-fg);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#header-bar .file-status #header-modified {
+  color: var(--drac-yellow);
+}
+
+#header-bar .view-mode-selector {
+  display: flex;
+  background: var(--drac-bg);
+  border: 1px solid var(--drac-border);
+  border-radius: 6px;
+  padding: 2px;
+}
+
+#header-bar .mode-btn {
+  background: transparent;
+  border: none;
+  color: var(--drac-comment);
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: var(--font-sans);
+}
+
+#header-bar .mode-btn:hover {
+  color: var(--drac-fg);
+}
+
+#header-bar .mode-btn.active {
+  background: var(--drac-current-line);
+  color: var(--drac-cyan);
+}
+
+/* ── View Modes Layout Overrides ── */
+#split-container.mode-editor-only #editor-panel {
+  width: 100%;
+  border-right: none;
+}
+#split-container.mode-editor-only #preview-panel {
+  display: none !important;
+}
+
+#split-container.mode-preview-only #editor-panel {
+  display: none !important;
+}
+#split-container.mode-preview-only #preview-panel {
+  width: 100%;
+}
+
+/* ── Modal Button Styling ── */
+.modal-btn {
+  background: var(--drac-current-line);
+  color: var(--drac-fg);
+  border: 1px solid var(--drac-border);
+  padding: 4px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  transition: background 0.15s;
+}
+
+.modal-btn:hover {
+  background: var(--drac-purple);
+  color: var(--drac-bg-darker);
+}
+

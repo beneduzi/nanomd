@@ -1,0 +1,86 @@
+/* ═══════════════════════════════════════════════════════════════
+   DRACULA COLOR PALETTE - Official Theme
+   https://draculatheme.com/contribute
+   ═══════════════════════════════════════════════════════════════ */
+
+:root {
+  /* Core Dracula Palette */
+  --drac-bg:           #282a36;
+  --drac-current-line: #44475a;
+  --drac-selection:    #44475a;
+  --drac-fg:           #f8f8f2;
+  --drac-comment:      #6272a4;
+  --drac-cyan:         #8be9fd;
+  --drac-green:        #50fa7b;
+  --drac-orange:       #ffb86c;
+  --drac-pink:         #ff79c6;
+  --drac-purple:       #bd93f9;
+  --drac-red:          #ff5555;
+  --drac-yellow:       #f1fa8c;
+
+  /* Derived UI Tokens */
+  --drac-bg-dark:      #1e1f29;
+  --drac-bg-darker:    #191a23;
+  --drac-border:       #44475a;
+  --drac-border-light: #6272a4;
+  --drac-gutter-bg:    #21222c;
+  --drac-gutter-fg:    #6272a4;
+  --drac-scrollbar:    #44475a;
+  --drac-scrollbar-hover: #6272a4;
+  --drac-modal-overlay: rgba(0, 0, 0, 0.7);
+  --drac-modal-bg:     #21222c;
+  --drac-input-bg:     #1e1f29;
+  --drac-ruler-color:  rgba(98, 114, 164, 0.4);
+  --drac-selection-bg: rgba(68, 71, 90, 0.6);
+
+  /* Status Bar */
+  --drac-statusbar-bg: #191a23;
+  --drac-statusbar-fg: #f8f8f2;
+  --drac-statusbar-shortcut: #282a36;
+  --drac-statusbar-label: #f8f8f2;
+
+  /* Typography */
+  --font-mono:    'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Courier New', monospace;
+  --font-sans:    'Inter', 'Segoe UI', system-ui, sans-serif;
+  --font-preview: 'Inter', 'Segoe UI', system-ui, sans-serif;
+
+  /* Layout */
+  --gutter-width:    52px;
+  --statusbar-height: 36px;
+  --header-height:    44px;
+  --divider-width:    3px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   BASE RESET
+   ═══════════════════════════════════════════════════════════════ */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--drac-bg);
+  color: var(--drac-fg);
+  font-family: var(--font-mono);
+}
+
+/* Scrollbars - Dracula */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--drac-bg-dark);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--drac-scrollbar);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--drac-scrollbar-hover);
+}
