@@ -44,14 +44,18 @@ def main():
     check("lists and task boxes", "• first item" in s and "☑ done task" in s and "☐ open task" in s, s)
     check("links show URL", "(https://example.com)" in s)
     check("inline math superscript rendered", "²" in s, s)
-    # scroll to the bottom in page steps
-    for _ in range(8):
-        key("NPage", 0.25)
-    time.sleep(0.5)
+    # scroll one page: display math and the Mermaid diagram
+    key("NPage", 0.5)
     s = screen()
-    check("display math fraction rendered", "─" in s and "3" in s, s)
+    check("display math fraction rendered", "∫" in s and "─" in s and "3" in s, s)
     check("mermaid diagram rendered as text", "Start" in s and "Check" in s and "Done" in s, s)
+    # jump to the end: images and the GitHub HTML subset
+    key("End", 0.6)
+    s = screen()
     check("image rendered with truecolour half blocks", "▀" in s, s)
+    check("HTML kbd/br/sup/sub rendered", "Press Ctrl+C. H₂O and x²." in s and "Line two." in s, s)
+    check("HTML details/summary expanded", "▾ More details" in s and "The details body is visible." in s, s)
+    check("HTML table rendered", "Tool" in s and "bolt" in s and "7 │" in s, s)
     # cycle image modes: auto -> graphics -> blocks -> off
     key("M-2", 0.5)  # graphics
     s = screen()
@@ -62,7 +66,7 @@ def main():
     key("M-2", 0.8)  # off
     s = screen()
     check("cycle image mode to off", "Image mode: off" in s)
-    check("image becomes placeholder in off mode", "▀" not in s and "[image: demo picture]" in s, s)
+    check("image becomes placeholder in off mode", "▀" not in s and "[image: demo picture]" in s and "[image: html banner]" in s, s)
     key("M-2", 0.6)  # auto
     s = screen()
     check("cycle back to auto", "Image mode: auto" in s)

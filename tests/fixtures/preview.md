@@ -37,4 +37,25 @@ flowchart LR
 
 ![demo picture](demo.png)
 
+## GitHub HTML subset
+
+Press <kbd>Ctrl</kbd>+<kbd>C</kbd>. H<sub>2</sub>O and x<sup>2</sup>.<br>Line two.
+
+<p align="center">
+  <img src="demo.png" alt="html banner">
+</p>
+
+<details open>
+<summary>More details</summary>
+
+The details **body** is visible.
+
+</details>
+
+<table>
+<tr><th>Tool</th><th align="right">Qty</th></tr>
+<tr><td>bolt</td><td align="right">7</td></tr>
+</table>
+
+
 ---

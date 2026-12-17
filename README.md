@@ -94,6 +94,15 @@ Inline math x² + a/b works.
      fenced/indented code blocks, tables with Unicode box drawing and column
      alignment, horizontal rules, footnotes, YAML front-matter suppression,
      inline/display math, and standalone/inline images.
+   * **Practical GitHub-HTML subset**: `<img>` (through the full image pipeline),
+     `<picture>`/`<source>` fallbacks, `<br>`, `<p align>`/`<div align>`/`<center>`,
+     `<details>`/`<summary>` (shown expanded with a `▸`/`▾` marker), `<kbd>`,
+     `<sup>`/`<sub>` (mapped to Unicode superscripts/subscripts), `<a href>`,
+     `<b>`/`<strong>`, `<i>`/`<em>`, `<code>`, `<del>`/`<s>`, `<u>`/`<ins>`,
+     `<mark>`, `<pre><code class="language-…">`, `<ul>`/`<ol>`/`<li>`,
+     `<input type="checkbox">`, simple `<table>` markup with alignment, and HTML
+     entity decoding. `<script>`/`<style>` are skipped, comments are ignored and
+     unknown tags are flattened transparently.
    * Word wrapping at display width (CJK/emoji aware) and scrollable preview
      inside nano's own title/status/help chrome. `M-1`, `q`, `Esc` or `^X`
      returns to editing; arrows, `PgUp`/`PgDn`, `Home`/`End`, space and `b`
@@ -239,7 +248,7 @@ and `#RGB`).
 All checks are reproducible:
 
 ```sh
-cargo test --lib          # 102 unit tests
+cargo test --lib          # 112 unit tests
 ./tests/run_all.sh        # unit tests + build + tmux suites
 python3 tests/parity_tmux.py     # compares screens with real nano 7.2
 python3 tests/preview_tmux.py    # rendered Markdown/Mermaid/KaTeX/image UI
@@ -260,7 +269,7 @@ python3 tests/feature_tmux.py    # history/position, nanorc, spell/linter/format
   macros, verbatim, completion, bracket jumping, justification, browser
   navigation/selection, and CLI options (`-c -l -0 -x -A -i -E -k -v -j -S -a
   -b -M -T -r -J +line +search --minibar`).
-* **Preview suite** (16 checks) drives the rendered Markdown screen and checks headings,
+* **Preview suite** (19 checks) drives the rendered Markdown screen and checks headings,
   tables, lists/tasks, URLs, inline math superscripts, display fractions,
   Mermaid text diagrams, true-colour image blocks, image-mode cycling and
   returning to editing.
@@ -288,6 +297,12 @@ deliberate differences and limits:
   nano's long help prose. It documents every shortcut plus the nanomd extras.
 * **Preview features** are additions: `M-1`/`M-2` and the `preview` /
   `cycleimagemode` function names do not exist in nano.
+* **GitHub HTML** is a practical sanitised subset, not a browser engine: there
+  is no CSS layout, JavaScript, arbitrary form controls or full DOM. Supported
+  tags map onto terminal primitives; `<details>` content is always shown (a
+  terminal preview has no click-to-expand). Raw Markdown inside an HTML block
+  follows CommonMark (it is not parsed as Markdown unless separated by a blank
+  line).
 * **Terminal pictures** depend on the terminal. Half-block rendering always
   works (24-bit colour); Kitty/iTerm2/Sixel are used when detected. Remote
   image URLs are shown as placeholders and never fetched. Inside tmux, native
