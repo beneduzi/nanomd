@@ -41,6 +41,7 @@ pub struct BindingDef {
     pub func: String,
     pub menu: String,
     pub unbind: bool,
+    pub quoted: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -262,6 +263,7 @@ fn parse_rc_text(
     loaded_files: &mut Vec<PathBuf>,
     origin: &str,
     visited: &mut HashSet<PathBuf>,
+    seen_bind: &mut bool,
 ) {
     let mut active: Option<usize> = None;
     for (line_idx, raw) in text.lines().enumerate() {
@@ -280,6 +282,10 @@ fn parse_rc_text(
                     warning(origin, line_no, "Missing option name", warnings);
                     continue;
                 };
+                if option == "modernbindings" && *seen_bind {
+                    warning(origin, line_no, format!("Put '{} {}' before first 'bind' command", keyword, option), warnings);
+                    continue;
+                }
                 if keyword == "set" {
                     let arg = next_word(line, &mut pos);
                     if let Err(e) = settings::apply_set(settings, &option, arg.as_deref()) {
@@ -299,10 +305,17 @@ fn parse_rc_text(
                 match glob::glob(&pat_str) {
                     Ok(paths) => {
                         let mut found: Vec<PathBuf> = paths.filter_map(Result::ok).collect();
-                        found.sort();
+                        found.sort_by(|a, b| {
+                            use std::ffi::CString;
+                            use std::os::unix::ffi::OsStrExt;
+                            let ca = CString::new(a.as_os_str().as_bytes()).unwrap_or_default();
+                            let cb = CString::new(b.as_os_str().as_bytes()).unwrap_or_default();
+                            let ord = unsafe { libc::strcoll(ca.as_ptr(), cb.as_ptr()) };
+                            ord.cmp(&0).then_with(|| a.cmp(b))
+                        });
                         for path in found {
                             if path.is_file() {
-                                load_file(&path, settings, syntaxes, bindings, warnings, loaded_files, visited);
+                                load_file(&path, settings, syntaxes, bindings, warnings, loaded_files, visited, seen_bind);
                             }
                         }
                     }
@@ -346,11 +359,14 @@ fn parse_rc_text(
                 }
             }
             "bind" | "unbind" => {
+                *seen_bind = true;
                 let Some(key) = next_word(line, &mut pos) else {
                     warning(origin, line_no, "Missing key", warnings);
                     continue;
                 };
                 if keyword == "bind" {
+                    let rest = &line[pos.min(line.len())..];
+                    let quoted = rest.trim_start().starts_with('"');
                     let Some(func) = next_word(line, &mut pos) else {
                         warning(origin, line_no, "Must specify a function to bind the key to", warnings);
                         continue;
@@ -359,13 +375,13 @@ fn parse_rc_text(
                         warning(origin, line_no, "Must specify a menu", warnings);
                         continue;
                     };
-                    bindings.push(BindingDef { key, func, menu, unbind: false });
+                    bindings.push(BindingDef { key, func, menu, unbind: false, quoted });
                 } else {
                     let Some(menu) = next_word(line, &mut pos) else {
                         warning(origin, line_no, "Must specify a menu", warnings);
                         continue;
                     };
-                    bindings.push(BindingDef { key, func: String::new(), menu, unbind: true });
+                    bindings.push(BindingDef { key, func: String::new(), menu, unbind: true, quoted: false });
                 }
             }
             _ => warning(origin, line_no, format!("Unknown directive '{}'", keyword), warnings),
@@ -381,6 +397,7 @@ fn load_file(
     warnings: &mut Vec<String>,
     loaded_files: &mut Vec<PathBuf>,
     visited: &mut HashSet<PathBuf>,
+    seen_bind: &mut bool,
 ) {
     let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     if !visited.insert(key) {
@@ -398,6 +415,7 @@ fn load_file(
                 loaded_files,
                 &path.to_string_lossy(),
                 visited,
+                seen_bind,
             );
         }
         Err(e) => warnings.push(format!("{}: {}", path.display(), e)),
@@ -432,20 +450,21 @@ impl Config {
     pub fn load(cli: &Cli) -> Config {
         let mut cfg = Config::default();
         let mut visited = HashSet::new();
+        let mut seen_bind = false;
         if !cli.ignorercfiles {
             if let Some(rc) = &cli.rcfile {
                 if rc.is_file() {
-                    load_file(rc, &mut cfg.settings, &mut cfg.syntaxes, &mut cfg.bindings, &mut cfg.warnings, &mut cfg.loaded_files, &mut visited);
+                    load_file(rc, &mut cfg.settings, &mut cfg.syntaxes, &mut cfg.bindings, &mut cfg.warnings, &mut cfg.loaded_files, &mut visited, &mut seen_bind);
                 } else {
                     cfg.warnings.push(format!("{}: No such file or directory", rc.display()));
                 }
             } else {
                 let sys = PathBuf::from("/etc/nanorc");
                 if sys.is_file() {
-                    load_file(&sys, &mut cfg.settings, &mut cfg.syntaxes, &mut cfg.bindings, &mut cfg.warnings, &mut cfg.loaded_files, &mut visited);
+                    load_file(&sys, &mut cfg.settings, &mut cfg.syntaxes, &mut cfg.bindings, &mut cfg.warnings, &mut cfg.loaded_files, &mut visited, &mut seen_bind);
                 }
                 if let Some(user) = user_nanorc() {
-                    load_file(&user, &mut cfg.settings, &mut cfg.syntaxes, &mut cfg.bindings, &mut cfg.warnings, &mut cfg.loaded_files, &mut visited);
+                    load_file(&user, &mut cfg.settings, &mut cfg.syntaxes, &mut cfg.bindings, &mut cfg.warnings, &mut cfg.loaded_files, &mut visited, &mut seen_bind);
                 }
             }
         }
@@ -467,6 +486,7 @@ impl Config {
     /// Parse rc text directly into this config (used by tests and tools).
     pub fn parse_text(&mut self, text: &str, origin: &str) {
         let mut visited = HashSet::new();
+        let mut seen_bind = false;
         parse_rc_text(
             text,
             &mut self.settings,
@@ -476,6 +496,7 @@ impl Config {
             &mut self.loaded_files,
             origin,
             &mut visited,
+            &mut seen_bind,
         );
     }
 

@@ -18,7 +18,7 @@ use crossterm::terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScree
 use crate::config::{Config, SyntaxDef};
 use crate::document::{CutBuffer, CutOutcome, Document, EditOpts, FileFormat, Pos};
 use crate::image_render;
-use crate::keys::{self, Action, KeyMaps, Menu};
+use crate::keys::{self, Action, BoundBinding, KeyMaps, Menu};
 use crate::options::{Cli, FileArg};
 use crate::preview::{GraphicsProtocol, ImageBlock, ImageMode, Line};
 use crate::settings::Settings;
@@ -26,7 +26,7 @@ use crate::style::Style;
 use crate::syntax;
 use crate::ui::{display_width, Renderer};
 
-pub const BRANDING: &str = "GNU nano 7.2";
+pub const BRANDING: &str = "GNU nano 9.4";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistoryKind {
@@ -46,11 +46,11 @@ pub enum PromptKind {
     WhereIs { regex: bool, case_sensitive: bool, backwards: bool, replace: bool },
     ReplaceWith { find: String, regex: bool, case_sensitive: bool, backwards: bool },
     GoToLine { text_mode: bool, regex: bool, case_sensitive: bool, backwards: bool },
-    WriteFile { dos: bool, mac: bool, append: bool, prepend: bool, backup: bool },
+    WriteFile { dos: bool, append: bool, prepend: bool, backup: bool },
     ReadFile { new_buffer: bool, noconvert: bool },
     Execute { new_buffer: bool, pipe: bool, insert_output: bool },
     SaveConfirm { then: CloseThen },
-    SaveAsConfirm { path: String, dos: bool, mac: bool, append: bool, prepend: bool, backup: bool },
+    SaveAsConfirm { path: String, dos: bool, append: bool, prepend: bool, backup: bool },
 }
 
 impl PromptKind {
@@ -88,8 +88,8 @@ impl Prompt {
         match &self.kind {
             PromptKind::WhereIs { regex, case_sensitive, backwards, replace } => {
                 let mut flags = Vec::new();
-                if *case_sensitive { flags.push("Case Sensitive"); }
-                if *regex { flags.push("Regexp"); }
+                if *case_sensitive { flags.push("Case sensitive"); }
+                if *regex { flags.push("Reg.exp."); }
                 if *backwards { flags.push("Backwards"); }
                 let base = if *replace { "Search (to replace)" } else { "Search" };
                 format!("{}{}: ", base, tags(&flags))
@@ -98,25 +98,24 @@ impl Prompt {
             PromptKind::GoToLine { text_mode, regex, case_sensitive, backwards } => {
                 if *text_mode {
                     let mut flags = Vec::new();
-                    if *case_sensitive { flags.push("Case Sensitive"); }
-                    if *regex { flags.push("Regexp"); }
+                    if *case_sensitive { flags.push("Case sensitive"); }
+                    if *regex { flags.push("Reg.exp."); }
                     if *backwards { flags.push("Backwards"); }
                     format!("Search{}: ", tags(&flags))
                 } else {
                     "Enter line number, column number: ".to_string()
                 }
             }
-            PromptKind::WriteFile { dos, mac, append, prepend, backup } => {
+            PromptKind::WriteFile { dos, append, prepend, backup } => {
                 let base = if *append {
-                    "File Name to Append to"
+                    "Append to File"
                 } else if *prepend {
-                    "File Name to Prepend to"
+                    "Prepend to File"
                 } else {
-                    "File Name to Write"
+                    "Write to File"
                 };
                 let mut flags = Vec::new();
                 if *dos { flags.push("DOS Format"); }
-                if *mac { flags.push("Mac Format"); }
                 if *backup { flags.push("Backup"); }
                 format!("{}{}: ", base, tags(&flags))
             }
@@ -189,10 +188,24 @@ pub struct ReplaceState {
 }
 
 #[derive(Debug, Clone)]
+pub struct LinterMsg {
+    pub line: usize,
+    pub col: usize,
+    pub msg: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LinterState {
+    pub messages: Vec<LinterMsg>,
+    pub index: usize,
+}
+
+#[derive(Debug, Clone)]
 pub enum Mode {
     Edit,
     Preview,
     Help(HelpState),
+    Linter(LinterState),
     Prompt(Prompt),
     Browser(BrowserState),
     ConfirmReplace(ReplaceState),
@@ -276,6 +289,14 @@ pub(crate) struct HighlightCache {
     styles: Vec<Vec<Style>>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PositionEntry {
+    pub path: PathBuf,
+    pub line: usize,
+    pub col: usize,
+    pub anchors: Vec<usize>,
+}
+
 pub struct App {
     pub settings: Settings,
     pub syntaxes: Vec<SyntaxDef>,
@@ -301,13 +322,16 @@ pub struct App {
     pub search_history: Vec<String>,
     pub replace_history: Vec<String>,
     pub execute_history: Vec<String>,
-    pub positions: Vec<(PathBuf, usize, usize)>,
+    pub positions: Vec<PositionEntry>,
     pub search: SearchSettings,
     pub last_replace: String,
     pub recording: bool,
     pub recorded: Vec<KeyEvent>,
+    pub previous_macro: Vec<KeyEvent>,
     pub macro_playing: bool,
     pub macro_depth: usize,
+    pub macro_abort: bool,
+    pub foretext: String,
     pub verbatim: Option<VerbatimState>,
     pub image_mode: ImageMode,
     pub graphics: Option<GraphicsProtocol>,
@@ -315,6 +339,7 @@ pub struct App {
     pub confirm_needed_after_save: Option<CloseThen>,
     pub last_click: Option<(u16, u16, Instant)>,
     pub rows_report: bool,
+    pub cycle_aim: u8,
     pub center_on_restore: bool,
     pub write_backup_persist: bool,
     pub more_than_one: bool,
@@ -351,7 +376,24 @@ fn lock_path_for(path: &Path) -> PathBuf {
 }
 
 fn state_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".nano"))
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    if let Some(h) = &home {
+        let legacy = h.join(".nano");
+        if legacy.is_dir() {
+            return Some(legacy);
+        }
+    }
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+        let dir = PathBuf::from(xdg).join("nano");
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
+    if let Some(h) = home {
+        let dir = h.join(".local/share/nano");
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(dir);
+    }
+    None
 }
 
 fn load_history_file(name: &str) -> Vec<String> {
@@ -373,7 +415,7 @@ fn save_history_file(name: &str, items: &[String]) {
     let _ = std::fs::write(dir.join(name), text);
 }
 
-fn load_positions() -> Vec<(PathBuf, usize, usize)> {
+fn load_positions() -> Vec<PositionEntry> {
     let Some(dir) = state_dir() else { return Vec::new() };
     let Ok(text) = std::fs::read_to_string(dir.join("filepos_history")) else { return Vec::new() };
     let mut out = Vec::new();
@@ -381,21 +423,37 @@ fn load_positions() -> Vec<(PathBuf, usize, usize)> {
         let mut parts = line.rsplitn(3, ' ');
         let col = parts.next().and_then(|s| s.parse::<usize>().ok());
         let ln = parts.next().and_then(|s| s.parse::<usize>().ok());
-        let path = parts.next();
-        if let (Some(path), Some(ln), Some(col)) = (path, ln, col) {
-            out.push((PathBuf::from(path), ln, col));
+        let head = parts.next();
+        if let (Some(head), Some(ln), Some(col)) = (head, ln, col) {
+            // Anchors (if any) are written as line numbers separated by spaces
+            // before the absolute filename.
+            let mut anchors = Vec::new();
+            let mut rest = head;
+            while !rest.starts_with('/') {
+                let Some((tok, tail)) = rest.split_once(' ') else { break };
+                if let Ok(n) = tok.parse::<usize>() {
+                    anchors.push(n);
+                    rest = tail;
+                } else {
+                    break;
+                }
+            }
+            out.push(PositionEntry { path: PathBuf::from(rest), line: ln, col, anchors });
         }
     }
     out
 }
 
-fn save_positions(positions: &[(PathBuf, usize, usize)]) {
+fn save_positions(positions: &[PositionEntry]) {
     let Some(dir) = state_dir() else { return };
     let _ = std::fs::create_dir_all(&dir);
     let start = positions.len().saturating_sub(200);
     let mut text = String::new();
-    for (p, l, c) in &positions[start..] {
-        text.push_str(&format!("{} {} {}\n", p.display(), l, c));
+    for entry in &positions[start..] {
+        for a in &entry.anchors {
+            text.push_str(&format!("{} ", a));
+        }
+        text.push_str(&format!("{} {} {}\n", entry.path.display(), entry.line, entry.col));
     }
     let _ = std::fs::write(dir.join("filepos_history"), text);
 }
@@ -434,8 +492,10 @@ fn reported_lines(doc: &Document) -> usize {
 impl App {
     pub fn new(cli: &Cli, cfg: Config) -> Self {
         let settings = cfg.settings.clone();
+        let show_whitespace = settings.whitespacedisplay;
         let syntaxes = cfg.syntaxes.clone();
         let mut keymap = KeyMaps::new();
+        keymap.set_modern(settings.modernbindings);
         let mut bind_warnings = keymap.apply_bindings(&cfg.bindings);
         let mut startup_warnings: Vec<String> = cfg.warnings.clone();
         startup_warnings.append(&mut bind_warnings);
@@ -464,7 +524,7 @@ impl App {
             status_is_error: false,
             status_ttl: 0,
             edit_counter: 1,
-            show_whitespace: false,
+            show_whitespace,
             mark_from_shift: false,
             highlight: None,
             search_history,
@@ -475,8 +535,11 @@ impl App {
             last_replace: String::new(),
             recording: false,
             recorded: Vec::new(),
+            previous_macro: Vec::new(),
             macro_playing: false,
             macro_depth: 0,
+            macro_abort: false,
+            foretext: String::new(),
             verbatim: None,
             image_mode: ImageMode::Auto,
             graphics: image_render::detect_protocol(),
@@ -484,12 +547,24 @@ impl App {
             confirm_needed_after_save: None,
             last_click: None,
             rows_report: false,
+            cycle_aim: 0,
             center_on_restore: false,
             write_backup_persist: false,
             more_than_one: cli.files.len() > 1,
         };
         // Load command-line files (or start with one empty buffer).
         let mut files = cli.files.clone();
+        if app.settings.colonparsing {
+            for fa in &mut files {
+                if fa.line.is_none() && fa.column.is_none() && fa.search.is_none() {
+                    if let Some((path, line, col)) = split_colon_filename(&fa.path) {
+                        fa.path = path;
+                        fa.line = Some(line);
+                        fa.column = col;
+                    }
+                }
+            }
+        }
         if files.is_empty() {
             files.push(FileArg { path: String::new(), line: None, column: None, search: None });
         }
@@ -503,15 +578,25 @@ impl App {
                 first_status = Some(msg.clone());
                 app.status = msg;
                 app.status_is_error = err;
+                app.status_ttl = if err { 0 } else if app.settings.quickblank { 1 } else { 20 };
             }
         }
         if app.settings.positionlog {
-            // Restore positions for every loaded buffer (CLI +line overrides below).
+            // Restore positions and anchors for every loaded buffer (CLI +line overrides below).
             for i in 0..app.buffers.len() {
-                if let Some((line, col)) = app.position_for_buffer(i) {
+                if let Some((line, col, anchors)) = app.position_for_buffer(i) {
                     let opts = app.edit_opts();
                     if line >= 1 {
                         app.buffers[i].set_cursor_display(line - 1, col.saturating_sub(1), &opts);
+                    }
+                    if !anchors.is_empty() {
+                        let n = app.buffers[i].lines.len();
+                        app.buffers[i].anchors = vec![false; n];
+                        for a in anchors {
+                            if a >= 1 && a <= n {
+                                app.buffers[i].anchors[a - 1] = true;
+                            }
+                        }
                     }
                 }
             }
@@ -523,6 +608,7 @@ impl App {
                 app.buffers[i] = doc;
             }
         }
+        app.rows_report = files.iter().any(|f| !f.path.is_empty());
         if app.settings.minibar {
             app.status.clear();
             app.status_is_error = false;
@@ -542,9 +628,9 @@ impl App {
         app
     }
 
-    fn position_for_buffer(&self, idx: usize) -> Option<(usize, usize)> {
+    fn position_for_buffer(&self, idx: usize) -> Option<(usize, usize, Vec<usize>)> {
         let full = absolute_path(&self.buffers[idx].filename);
-        self.positions.iter().find(|(p, _, _)| *p == full).map(|(_, l, c)| (*l, *c))
+        self.positions.iter().find(|p| p.path == full).map(|p| (p.line, p.col, p.anchors.clone()))
     }
 
     fn load_file_arg(&mut self, fa: &FileArg) -> (Document, ViewState, Option<PathBuf>, String, bool) {
@@ -738,6 +824,7 @@ impl App {
         self.status = msg.into();
         self.status_is_error = true;
         self.status_ttl = if self.settings.quickblank { 1 } else { 20 };
+        self.macro_abort = true;
     }
 
     pub fn wipe_status(&mut self) {
@@ -838,6 +925,7 @@ impl App {
                 self.handle_preview_key(ev);
             }
             Mode::Help(h) => self.handle_help_key(h, ev),
+            Mode::Linter(l) => self.handle_linter_key(l, ev),
             Mode::Prompt(p) => self.handle_prompt_key(p, ev),
             Mode::Browser(b) => self.handle_browser_key(b, ev),
             Mode::ConfirmReplace(r) => self.handle_replace_confirm_key(r, ev),
@@ -874,29 +962,46 @@ impl App {
             return;
         }
         let chord = keys::chord_of(&ev).unwrap_or_default();
-        if chord == "^Z" {
+        if chord == "^Z" && !self.keymap.is_modern() {
             self.set_status("To suspend, type ^T then ^Z");
             return;
         }
-        let action = self.keymap.action(Menu::Main, &ev);
-        if let Some(action) = action {
-            if self.settings.preserve && matches!(action, Action::SaveFile | Action::WhereWas) && chord == "^Q" {
-                return;
+        if let Some(binding) = self.keymap.resolve(Menu::Main, &ev) {
+            match binding {
+                BoundBinding::Text(text) => {
+                    let saved = self.macro_abort;
+                    self.macro_abort = false;
+                    self.run_string_bind(&text);
+                    self.macro_abort = saved;
+                }
+                BoundBinding::Action(action) => {
+                    if self.settings.preserve && matches!(action, Action::SaveFile | Action::WhereWas) && chord == "^Q" {
+                        return;
+                    }
+                    let is_motion = matches!(
+                        action,
+                        Action::Left | Action::Right | Action::Up | Action::Down | Action::WordLeft | Action::WordRight
+                            | Action::Home | Action::End | Action::PageUp | Action::PageDown | Action::FirstLine
+                            | Action::LastLine | Action::PrevBlock | Action::NextBlock | Action::ParaBegin | Action::ParaEnd
+                    );
+                    if self.mark_from_shift && is_motion && !ev.modifiers.contains(KeyModifiers::SHIFT) {
+                        self.doc_mut().clear_mark();
+                        self.mark_from_shift = false;
+                    }
+                    let keeps_cut_chain = matches!(
+                        action,
+                        Action::Cut | Action::Copy | Action::ToggleZero | Action::ToggleNoHelp
+                            | Action::ToggleConstShow | Action::ToggleSoftWrap | Action::ToggleLineNumbers
+                            | Action::ToggleWhitespace | Action::ToggleNoSyntax | Action::ToggleSmartHome
+                            | Action::ToggleAutoIndent | Action::ToggleBreakLongLines | Action::ToggleTabsToSpaces
+                            | Action::ToggleMouse
+                    );
+                    if !keeps_cut_chain {
+                        self.doc_mut().break_cut_sequence();
+                    }
+                    self.dispatch_action(action);
+                }
             }
-            let is_motion = matches!(
-                action,
-                Action::Left | Action::Right | Action::Up | Action::Down | Action::WordLeft | Action::WordRight
-                    | Action::Home | Action::End | Action::PageUp | Action::PageDown | Action::FirstLine
-                    | Action::LastLine | Action::PrevBlock | Action::NextBlock | Action::ParaBegin | Action::ParaEnd
-            );
-            if self.mark_from_shift && is_motion && !ev.modifiers.contains(KeyModifiers::SHIFT) {
-                self.doc_mut().clear_mark();
-                self.mark_from_shift = false;
-            }
-            if !matches!(action, Action::Cut | Action::Copy) {
-                self.doc_mut().break_cut_sequence();
-            }
-            self.dispatch_action(action);
             return;
         }
         if let KeyCode::Char(c) = ev.code {
@@ -910,6 +1015,51 @@ impl App {
                     if self.settings.constantshow { self.wipe_status(); }
                 }
             }
+        }
+    }
+
+    fn run_string_bind(&mut self, text: &str) {
+        let bytes = text.as_bytes();
+        let mut i = 0usize;
+        let mut literal = String::new();
+        while i < bytes.len() {
+            if self.macro_abort || !self.running {
+                break;
+            }
+            let ch = text[i..].chars().next().unwrap();
+            if ch == '{' {
+                if text[i..].starts_with("{{}") {
+                    i += 3;
+                    literal.push('{');
+                    continue;
+                }
+                if text[i..].starts_with("{}}") {
+                    i += 3;
+                    literal.push('}');
+                    continue;
+                }
+                if let Some(rel) = text[i + 1..].find('}') {
+                    let name = text[i + 1..i + 1 + rel].trim();
+                    if !literal.is_empty() && self.editable() {
+                        let opts = self.edit_opts();
+                        self.doc_mut().insert_text(&literal, &opts);
+                        literal.clear();
+                        self.after_edit();
+                    }
+                    if let Some(action) = Action::from_func_name(name) {
+                        self.dispatch_action(action);
+                    }
+                    i += rel + 2;
+                    continue;
+                }
+            }
+            literal.push(ch);
+            i += ch.len_utf8();
+        }
+        if !literal.is_empty() && self.editable() {
+            let opts = self.edit_opts();
+            self.doc_mut().insert_text(&literal, &opts);
+            self.after_edit();
         }
     }
 
@@ -962,7 +1112,7 @@ impl App {
                     }
                 }
             }
-            Execute => self.open_execute_prompt(false, false, false),
+            Execute => self.open_execute_prompt(self.settings.multibuffer, false, self.settings.multibuffer),
             Justify => {
                 if self.editable() {
                     let comment = self.syntax_comment();
@@ -1027,15 +1177,77 @@ impl App {
                 if view.top_line < last { view.top_line += 1; }
             }
             Center => {
-                if self.settings.preserve {
-                    self.renderer.invalidate();
+                let cur = self.doc().cursor.line;
+                let half = (self.layout().edit_h / 2) as usize;
+                let view = self.views.get_mut(self.current).unwrap();
+                view.top_line = cur.saturating_sub(half);
+                self.renderer.invalidate();
+            }
+            Cycle => {
+                let cur = self.doc().cursor.line;
+                let h = self.layout().edit_h.max(1) as usize;
+                let view = self.views.get_mut(self.current).unwrap();
+                match self.cycle_aim {
+                    0 => view.top_line = cur.saturating_sub(h / 2),
+                    1 => view.top_line = cur,
+                    _ => view.top_line = cur.saturating_sub(h.saturating_sub(1)),
+                }
+                self.cycle_aim = (self.cycle_aim + 1) % 3;
+                self.renderer.invalidate();
+            }
+            ScrollLeft => {
+                if self.settings.softwrap || self.settings.solosidescroll {
+                    self.set_error(format!("[ Not possible with '{}' ]", if self.settings.softwrap { "--softwrap" } else { "--solo" }));
                 } else {
-                    let cur = self.doc().cursor.line;
-                    let half = (self.layout().edit_h / 2) as usize;
+                    let ts = if self.settings.tabsize < 2 { 2 } else { self.settings.tabsize };
+                    let cols = edit_w;
                     let view = self.views.get_mut(self.current).unwrap();
-                    view.top_line = cur.saturating_sub(half);
+                    view.left_col = view.left_col.saturating_sub(ts);
+                    let brink = view.left_col;
+                    let target_disp = brink + cols.saturating_sub(4);
+                    let cur = self.doc().cursor;
+                    let bcol = self.doc().col_for_display(cur.line, target_disp, &opts);
+                    if cur.col > bcol {
+                        self.doc_mut().set_cursor(Pos { line: cur.line, col: bcol });
+                    }
                 }
             }
+            ScrollRight => {
+                if self.settings.softwrap || self.settings.solosidescroll {
+                    self.set_error(format!("[ Not possible with '{}' ]", if self.settings.softwrap { "--softwrap" } else { "--solo" }));
+                } else {
+                    let ts = if self.settings.tabsize < 2 { 2 } else { self.settings.tabsize };
+                    let l = self.layout();
+                    let last_line = self.doc().lines.len().saturating_sub(1);
+                    let top = self.views[self.current].top_line.min(last_line);
+                    let sill = (top + l.edit_h.max(1) as usize).min(self.doc().lines.len());
+                    let view = self.views.get_mut(self.current).unwrap();
+                    view.left_col += ts;
+                    let brink = view.left_col;
+                    let mut line = self.doc().cursor.line;
+                    while line > top {
+                        let w = self.display_col_up_to(&self.doc().lines[line], self.doc().lines[line].len(), &opts);
+                        if w >= brink + 3 { break; }
+                        line -= 1;
+                    }
+                    while line + 1 < sill {
+                        let w = self.display_col_up_to(&self.doc().lines[line], self.doc().lines[line].len(), &opts);
+                        let next_w = self.display_col_up_to(&self.doc().lines[line + 1], self.doc().lines[line + 1].len(), &opts);
+                        if w >= brink + 3 || next_w < brink + 3 { break; }
+                        line += 1;
+                    }
+                    let w = self.display_col_up_to(&self.doc().lines[line], self.doc().lines[line].len(), &opts);
+                    if line < sill && w >= brink + 3 {
+                        let bcol = self.doc().col_for_display(line, brink + 3, &opts);
+                        let cur = self.doc().cursor;
+                        if line != cur.line || bcol > cur.col {
+                            self.doc_mut().set_cursor(Pos { line, col: bcol });
+                        }
+                    }
+                }
+            }
+            TopRow => self.to_row_edge(true),
+            BottomRow => self.to_row_edge(false),
             Refresh => self.renderer.invalidate(),
             PrevBuffer => self.switch_buffer(-1),
             NextBuffer => self.switch_buffer(1),
@@ -1085,28 +1297,39 @@ impl App {
             RecordMacro => {
                 if self.recording {
                     self.recording = false;
-                    self.set_status("[ Stopped recording ]");
+                    if self.recorded.is_empty() {
+                        self.recorded = std::mem::take(&mut self.previous_macro);
+                        self.set_status("[ Cancelled ]");
+                    } else {
+                        self.previous_macro.clear();
+                        self.set_status("[ Stopped recording ]");
+                    }
                 } else {
-                    self.recorded.clear();
+                    self.previous_macro = std::mem::take(&mut self.recorded);
                     self.recording = true;
                     self.set_status("[ Recording a macro... ]");
                 }
             }
             RunMacro => {
-                if !self.recording && !self.macro_playing {
+                if self.recording {
+                    self.set_status("[ Cannot run macro while recording ]");
+                } else if !self.macro_playing {
                     if self.recorded.is_empty() {
-                        self.set_status("No macro recorded");
+                        self.set_status("[ Macro is empty ]");
                     } else if self.macro_depth == 0 {
                         let keys = self.recorded.clone();
                         self.macro_playing = true;
                         self.macro_depth = 1;
+                        self.macro_abort = false;
                         for k in keys {
                             self.handle_key(k, true);
                             if !self.running { break; }
+                            if self.macro_abort { break; }
                             if !matches!(self.mode, Mode::Edit | Mode::Preview) { break; }
                         }
                         self.macro_depth = 0;
                         self.macro_playing = false;
+                        self.macro_abort = false;
                     }
                 }
             }
@@ -1133,7 +1356,7 @@ impl App {
             ToggleConstShow => { self.settings.constantshow = !self.settings.constantshow; let on = self.settings.constantshow; self.set_status(format!("[ Constant cursor position display {} ]", if on { "enabled" } else { "disabled" })); }
             ToggleSoftWrap => { self.settings.softwrap = !self.settings.softwrap; let on = self.settings.softwrap; self.views[self.current].left_col = 0; self.set_status(format!("[ Soft wrapping of overlong lines {} ]", if on { "enabled" } else { "disabled" })); }
             ToggleLineNumbers => { self.settings.linenumbers = !self.settings.linenumbers; let on = self.settings.linenumbers; self.set_status(format!("[ Line numbering {} ]", if on { "enabled" } else { "disabled" })); }
-            ToggleWhitespace => { self.show_whitespace = !self.show_whitespace; let on = self.show_whitespace; self.set_status(format!("[ Whitespace display {} ]", if on { "enabled" } else { "disabled" })); }
+            ToggleWhitespace => { self.show_whitespace = !self.show_whitespace; self.settings.whitespacedisplay = self.show_whitespace; let on = self.show_whitespace; self.set_status(format!("[ Whitespace display {} ]", if on { "enabled" } else { "disabled" })); }
             ToggleNoSyntax => { self.settings.no_syntax = !self.settings.no_syntax; let on = !self.settings.no_syntax; self.set_status(format!("[ Color syntax highlighting {} ]", if on { "enabled" } else { "disabled" })); }
             ToggleSmartHome => { self.settings.smarthome = !self.settings.smarthome; let on = self.settings.smarthome; self.set_status(format!("[ Smart home key {} ]", if on { "enabled" } else { "disabled" })); }
             ToggleAutoIndent => { self.settings.autoindent = !self.settings.autoindent; let on = self.settings.autoindent; self.set_status(format!("[ Auto indent {} ]", if on { "enabled" } else { "disabled" })); }
@@ -1154,6 +1377,48 @@ impl App {
             NoOp => {}
             _ => {}
         }
+    }
+
+    fn to_row_edge(&mut self, top: bool) {
+        let l = self.layout();
+        let cols = self.edit_cols(&l);
+        let opts = self.edit_opts();
+        let vis = self.visual_rows_for(cols);
+        let h = l.edit_h.max(1) as usize;
+        let last_line = self.doc().lines.len().saturating_sub(1);
+        let top_line = self.views[self.current].top_line.min(last_line);
+        let start_idx = vis.iter().position(|r| r.line >= top_line).unwrap_or(0);
+        let target_idx = if top { start_idx } else { (start_idx + h - 1).min(vis.len().saturating_sub(1)) };
+        let vr = vis[target_idx];
+        let cur = self.doc().cursor;
+        let cur_disp = self.display_col_up_to(&self.doc().lines[cur.line], cur.col, &opts);
+        let bcol = if self.settings.softwrap {
+            let base = self.display_col_up_to(&self.doc().lines[vr.line], vr.start, &opts);
+            let line_disp = self.display_col_up_to(&self.doc().lines[vr.line], self.doc().lines[vr.line].len(), &opts);
+            let want = cur_disp.min(line_disp.saturating_sub(base));
+            self.doc().col_for_display(vr.line, base + want, &opts)
+        } else {
+            self.doc().col_for_display(vr.line, cur_disp, &opts)
+        };
+        let maxcol = self.doc().lines[vr.line].len();
+        self.doc_mut().set_cursor(Pos { line: vr.line, col: bcol.min(maxcol) });
+    }
+
+    fn snug_search_viewport(&mut self, end: Pos) {
+        if self.settings.softwrap || self.settings.solosidescroll {
+            return;
+        }
+        let opts = self.edit_opts();
+        let cols = self.edit_width();
+        let line = &self.doc().lines[end.line];
+        let light_to = self.display_col_up_to(line, end.col, &opts);
+        let old = self.views[self.current].left_col;
+        let left = if light_to < cols.saturating_sub(3) {
+            0
+        } else {
+            united_page_start(light_to, old, cols, self.settings.jumpyscrolling)
+        };
+        self.views[self.current].left_col = left;
     }
 
     fn cursor_info_string(&self) -> String {
@@ -1271,13 +1536,17 @@ impl App {
         let opts = self.edit_opts();
         let line = self.buffers[idx].cursor.line + 1;
         let col = self.buffers[idx].cursor_display_col(&opts) + 1;
-        if line == 1 && col == 1 {
-            self.positions.retain(|(p, _, _)| *p != full);
+        let anchors: Vec<usize> = self.buffers[idx]
+            .anchors
+            .iter()
+            .enumerate()
+            .filter_map(|(i, on)| if *on { Some(i + 1) } else { None })
+            .collect();
+        if line == 1 && col == 1 && anchors.is_empty() {
+            self.positions.retain(|p| p.path != full);
         } else {
-            if let Some(pos) = self.positions.iter().position(|(p, _, _)| *p == full) {
-                self.positions.remove(pos);
-            }
-            self.positions.push((full, line, col));
+            self.positions.retain(|p| p.path != full);
+            self.positions.push(PositionEntry { path: full, line, col, anchors });
         }
     }
 
@@ -1322,9 +1591,8 @@ impl App {
         self.confirm_needed_after_save = then;
         let input = self.doc().filename.to_string_lossy().to_string();
         let dos = self.doc().format == FileFormat::Dos && !self.settings.unix;
-        let mac = self.doc().format == FileFormat::Mac && !self.settings.unix;
         let backup = self.write_backup_persist || self.settings.backup;
-        let kind = PromptKind::WriteFile { dos, mac, append: false, prepend: false, backup };
+        let kind = PromptKind::WriteFile { dos, append: false, prepend: false, backup };
         self.mode = Mode::Prompt(Prompt::new(kind, input, self.from_dir_string()));
     }
 
@@ -1335,9 +1603,8 @@ impl App {
             return false;
         }
         let dos = self.doc().format == FileFormat::Dos && !self.settings.unix;
-        let mac = self.doc().format == FileFormat::Mac && !self.settings.unix;
         let backup = self.settings.backup || self.settings.backupdir.is_some();
-        let res = self.write_buffer_to(&filename, dos, mac, false, false, backup);
+        let res = self.write_buffer_to(&filename, dos, false, false, backup);
         if res.is_ok() {
             self.confirm_needed_after_save = None;
         }
@@ -1345,7 +1612,7 @@ impl App {
     }
 
     /// Write the current buffer to `path`. Returns Ok(()) or sets an error status.
-    pub(crate) fn write_buffer_to(&mut self, path: &Path, dos: bool, mac: bool, append: bool, prepend: bool, backup: bool) -> Result<(), String> {
+    pub(crate) fn write_buffer_to(&mut self, path: &Path, dos: bool, append: bool, prepend: bool, backup: bool) -> Result<(), String> {
         if path.as_os_str().is_empty() {
             let msg = "Cannot write: no filename".to_string();
             self.set_error(msg.clone());
@@ -1376,8 +1643,6 @@ impl App {
             fmt = FileFormat::Unix;
         } else if dos {
             fmt = FileFormat::Dos;
-        } else if mac {
-            fmt = FileFormat::Mac;
         }
         let old_fmt = self.buffers[idx].format;
         self.buffers[idx].format = fmt;
@@ -1455,7 +1720,6 @@ impl App {
         }
         let suffix = match fmt {
             FileFormat::Dos if dos => " (DOS format)",
-            FileFormat::Mac if mac => " (Mac format)",
             _ => "",
         };
         self.rows_report = true;
@@ -1490,13 +1754,14 @@ impl App {
     }
 
     fn open_read_prompt(&mut self) {
-        let kind = PromptKind::ReadFile { new_buffer: false, noconvert: self.settings.noconvert };
+        let kind = PromptKind::ReadFile { new_buffer: self.settings.multibuffer, noconvert: self.settings.noconvert };
         self.mode = Mode::Prompt(Prompt::new(kind, String::new(), self.from_dir_string()));
     }
 
     fn open_execute_prompt(&mut self, new_buffer: bool, pipe: bool, insert_output: bool) {
         let kind = PromptKind::Execute { new_buffer, pipe, insert_output };
-        self.mode = Mode::Prompt(Prompt::new(kind, String::new(), self.from_dir_string()));
+        let input = std::mem::take(&mut self.foretext);
+        self.mode = Mode::Prompt(Prompt::new(kind, input, self.from_dir_string()));
     }
 
     fn repeat_search(&mut self, backward: bool) {
@@ -1509,13 +1774,17 @@ impl App {
         let cs = self.search.case_sensitive;
         let doc = self.doc();
         let (found, wrapped) = if backward {
-            let from = self.step_back_pos(doc.cursor);
-            if let Some(m) = doc.find_backward(from, &needle, regex, cs) {
-                (Some(m), false)
-            } else if let Some(m) = doc.find_backward(self.end_pos(), &needle, regex, cs) {
-                (Some(m), true)
+            if doc.cursor == Pos::default() {
+                (doc.find_backward(self.end_pos(), &needle, regex, cs), true)
             } else {
-                (None, false)
+                let from = self.step_back_pos(doc.cursor);
+                if let Some(m) = doc.find_backward(from, &needle, regex, cs) {
+                    (Some(m), false)
+                } else if let Some(m) = doc.find_backward(self.end_pos(), &needle, regex, cs) {
+                    (Some(m), true)
+                } else {
+                    (None, false)
+                }
             }
         } else {
             let from = self.step_forward_pos(doc.cursor);
@@ -1528,9 +1797,10 @@ impl App {
             }
         };
         self.search.backwards = backward;
-        if let Some((a, _)) = found {
+        if let Some((a, b)) = found {
             self.doc_mut().clear_mark();
             self.doc_mut().set_cursor(a);
+            self.snug_search_viewport(b);
             if wrapped { self.set_status("[ Search Wrapped ]"); } else { self.wipe_status(); }
         } else {
             self.set_error(format!("[ \"{}\" not found ]", needle));
@@ -1569,6 +1839,12 @@ impl App {
     fn find_from_cursor(&self, needle: &str, regex: bool, cs: bool, backward: bool) -> (Option<(Pos, Pos)>, bool) {
         let doc = self.doc();
         if backward {
+            if doc.cursor == Pos::default() {
+                if let Some(m) = doc.find_backward(self.end_pos(), needle, regex, cs) {
+                    return (Some(m), true);
+                }
+                return (None, false);
+            }
             let from = self.step_back_pos(doc.cursor);
             if let Some(m) = doc.find_backward(from, needle, regex, cs) {
                 return (Some(m), false);
@@ -1598,9 +1874,10 @@ impl App {
             push_history(&mut self.search_history, needle);
         }
         let (found, wrapped) = self.find_from_cursor(needle, regex, cs, backward);
-        if let Some((a, _)) = found {
+        if let Some((a, b)) = found {
             self.doc_mut().clear_mark();
             self.doc_mut().set_cursor(a);
+            self.snug_search_viewport(b);
             if wrapped { self.set_status("[ Search Wrapped ]"); } else { self.wipe_status(); }
         } else {
             self.set_error(format!("[ \"{}\" not found ]", needle));
@@ -1693,9 +1970,16 @@ impl App {
             return;
         }
         push_history(&mut self.execute_history, cmdline);
+        let (should_pipe, capture_output, real_cmd) = if let Some(rest) = cmdline.strip_prefix("||") {
+            (true, false, rest)
+        } else if let Some(rest) = cmdline.strip_prefix('|') {
+            (true, true, rest)
+        } else {
+            (pipe, true, cmdline)
+        };
         let doc = self.doc();
         let selection = doc.selected_range();
-        let input_text = if pipe {
+        let input_text = if should_pipe {
             selection.map(|(a, b)| {
                 // Rebuild the selected text from the current document.
                 let mut s = String::new();
@@ -1716,8 +2000,14 @@ impl App {
             String::new()
         };
         let mut cmd = Command::new("sh");
-        cmd.arg("-c").arg(cmdline).stdout(Stdio::piped()).stderr(Stdio::piped());
-        if pipe {
+        cmd.arg("-c").arg(real_cmd);
+        if capture_output {
+            cmd.stdout(Stdio::piped());
+        } else {
+            cmd.stdout(Stdio::inherit());
+        }
+        cmd.stderr(Stdio::piped());
+        if should_pipe {
             cmd.stdin(Stdio::piped());
         } else {
             cmd.stdin(Stdio::null());
@@ -1725,7 +2015,7 @@ impl App {
         let child = cmd.spawn();
         let output = match child {
             Ok(mut child) => {
-                if pipe {
+                if should_pipe {
                     if let Some(mut stdin) = child.stdin.take() {
                         let _ = stdin.write_all(input_text.as_bytes());
                     }
@@ -1738,7 +2028,7 @@ impl App {
             Ok(out) => {
                 let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
                 let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                if pipe {
+                if should_pipe {
                     let opts = self.edit_opts();
                     if let Some((a, b)) = selection {
                         // Select the same region again, then replace via paste-like insertion.
@@ -1754,10 +2044,11 @@ impl App {
                         let _ = d.replace_range(Pos::default(), end, &stdout);
                     }
                     self.after_edit();
-                    if !out.status.success() && !stderr.is_empty() {
-                        self.set_error(stderr);
+                    if !out.status.success() {
+                        if !stderr.is_empty() { self.set_error(stderr); } else { self.set_error("[ Error: --- ]"); }
                     } else {
-                        self.wipe_status();
+                        let n = output_line_count(&stdout);
+                        self.set_status(format!("[ Read {} ]", line_phrase(n)));
                     }
                 } else if new_buffer {
                     let mut d = Document::from_content(stdout.as_bytes(), PathBuf::new(), self.settings.noconvert, FileFormat::Unix);
@@ -1860,7 +2151,7 @@ impl App {
         }
         let cmd = self.highlight.as_ref().and_then(|c| c.linter.clone());
         let Some(cmd) = cmd else {
-            self.set_status("No linter defined for this syntax");
+            self.set_status("[ No linter is defined for this type of file ]");
             return;
         };
         let ext = self.doc().filename.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
@@ -1876,9 +2167,8 @@ impl App {
         match output {
             Ok(o) => {
                 let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-                let mut first: Option<(usize, usize, String)> = None;
+                let mut messages = Vec::new();
                 for line in text.lines() {
-                    // Parse typical "file:line:col: message" or "file:line: message".
                     let mut it = line.splitn(4, ':');
                     let _file = it.next();
                     let ln = it.next().and_then(|s| s.trim().parse::<usize>().ok());
@@ -1889,30 +2179,92 @@ impl App {
                         } else {
                             (None, rest.join(":").trim().to_string())
                         };
-                        if first.is_none() {
-                            first = Some((ln, col.unwrap_or(1), msg));
-                        }
+                        messages.push(LinterMsg { line: ln, col: col.unwrap_or(1), msg });
                     }
                 }
-                match first {
-                    Some((ln, col, msg)) => {
-                        let line = ln.saturating_sub(1).min(self.doc().lines.len() - 1);
-                        let opts = self.edit_opts();
-                        let bcol = self.doc().col_for_display(line, col.saturating_sub(1), &opts);
-                        self.doc_mut().set_cursor(Pos { line, col: bcol });
-                        self.set_status(format!("[ Linter: {} ]", msg));
+                if messages.is_empty() {
+                    if o.status.success() {
+                        self.set_status(format!("[ Zero messages from '{}' ]", cmd));
+                    } else {
+                        self.set_status(format!("[ Linter exited with {} ]", o.status.code().unwrap_or(-1)));
                     }
-                    None => {
-                        if o.status.success() {
-                            self.set_status("[ Linter: no issues ]");
-                        } else {
-                            self.set_status(format!("[ Linter exited with {} ]", o.status.code().unwrap_or(-1)));
-                        }
-                    }
+                    return;
                 }
+                self.enter_linter(LinterState { messages, index: 0 });
             }
             Err(e) => self.set_error(format!("Linter failed: {} ({})", e, cmd)),
         }
+    }
+
+    fn enter_linter(&mut self, state: LinterState) {
+        self.mode = Mode::Linter(state);
+        self.apply_linter_message();
+    }
+
+    fn apply_linter_message(&mut self) {
+        let (line, col, msg) = match &self.mode {
+            Mode::Linter(state) => {
+                let Some(m) = state.messages.get(state.index) else { return };
+                (m.line, m.col, m.msg.clone())
+            }
+            _ => return,
+        };
+        let target = line.saturating_sub(1).min(self.doc().lines.len().saturating_sub(1));
+        let opts = self.edit_opts();
+        let bcol = self.doc().col_for_display(target, col.saturating_sub(1), &opts);
+        self.doc_mut().set_cursor(Pos { line: target, col: bcol });
+        self.doc_mut().clear_mark();
+        let l = self.layout();
+        let half = (l.edit_h / 2) as usize;
+        self.views[self.current].top_line = target.saturating_sub(half);
+        self.status = format!("[ {} ]", msg);
+        self.status_is_error = false;
+        self.status_ttl = 0;
+        self.renderer.invalidate();
+    }
+
+    fn handle_linter_key(&mut self, mut state: LinterState, ev: KeyEvent) {
+        let chord = keys::chord_of(&ev).unwrap_or_default();
+        let modern = self.keymap.is_modern();
+        match chord.as_str() {
+            "Enter" | "^C" | "^X" | "Esc" => {
+                self.mode = Mode::Edit;
+                self.wipe_status();
+                self.renderer.invalidate();
+                return;
+            }
+            "PgUp" | "^Up" | "M-7" => {
+                if state.index > 0 { state.index -= 1; }
+                self.mode = Mode::Linter(state);
+                self.apply_linter_message();
+                return;
+            }
+            "^Y" if !modern => {
+                if state.index > 0 { state.index -= 1; }
+                self.mode = Mode::Linter(state);
+                self.apply_linter_message();
+                return;
+            }
+            "PgDn" | "^Down" | "M-8" => {
+                if state.index + 1 < state.messages.len() { state.index += 1; }
+                self.mode = Mode::Linter(state);
+                self.apply_linter_message();
+                return;
+            }
+            "^V" if !modern => {
+                if state.index + 1 < state.messages.len() { state.index += 1; }
+                self.mode = Mode::Linter(state);
+                self.apply_linter_message();
+                return;
+            }
+            "^G" if !modern => {
+                self.mode = Mode::Linter(state);
+                self.enter_help();
+                return;
+            }
+            _ => {}
+        }
+        self.mode = Mode::Linter(state);
     }
 
     fn run_formatter(&mut self) {
@@ -1965,17 +2317,14 @@ impl App {
 
     fn handle_prompt_key(&mut self, mut prompt: Prompt, ev: KeyEvent) {
         if let PromptKind::SaveConfirm { then } = prompt.kind.clone() {
+            let chord = keys::chord_of(&ev).unwrap_or_default();
             let ch = match ev.code {
                 KeyCode::Char(c) => Some(c.to_ascii_lowercase()),
                 _ => None,
             };
             if let Some('y') = ch {
                 self.mode = Mode::Edit;
-                if self.doc().filename.as_os_str().is_empty() {
-                    self.open_write_prompt_with_then(Some(then));
-                } else if self.save_current_direct() {
-                    self.close_current_now();
-                }
+                self.open_write_prompt_with_then(Some(then));
                 return;
             }
             if let Some('n') = ch {
@@ -1984,8 +2333,14 @@ impl App {
                 self.close_current_now();
                 return;
             }
-            let chord = keys::chord_of(&ev).unwrap_or_default();
-            if chord == "^C" || chord == "Esc" || chord == "^G" || chord == "^X" || chord == "F2" {
+            if chord == "^Q" || (chord == "^X" && !self.keymap.is_modern()) {
+                self.mode = Mode::Edit;
+                self.confirm_needed_after_save = None;
+                self.exit_code = 2;
+                self.close_current_now();
+                return;
+            }
+            if chord == "^C" || chord == "Esc" || chord == "^G" || chord == "F2" {
                 self.mode = Mode::Edit;
                 self.confirm_needed_after_save = None;
                 self.set_status("[ Cancelled ]");
@@ -1994,7 +2349,7 @@ impl App {
             self.mode = Mode::Prompt(prompt);
             return;
         }
-        if let PromptKind::SaveAsConfirm { path, dos, mac, append, prepend, backup } = prompt.kind.clone() {
+        if let PromptKind::SaveAsConfirm { path, dos, append, prepend, backup } = prompt.kind.clone() {
             let ch = match ev.code {
                 KeyCode::Char(c) => Some(c.to_ascii_lowercase()),
                 _ => None,
@@ -2002,13 +2357,13 @@ impl App {
             if let Some('y') = ch {
                 self.mode = Mode::Edit;
                 let then = self.confirm_needed_after_save.take();
-                if self.write_buffer_to(Path::new(&path), dos, mac, append, prepend, backup).is_ok() && then.is_some() {
+                if self.write_buffer_to(Path::new(&path), dos, append, prepend, backup).is_ok() && then.is_some() {
                     self.close_current_now();
                 }
                 return;
             }
             if let Some('n') = ch {
-                let kind = PromptKind::WriteFile { dos, mac, append, prepend, backup };
+                let kind = PromptKind::WriteFile { dos, append, prepend, backup };
                 self.mode = Mode::Prompt(Prompt::new(kind, path, self.from_dir_string()));
                 return;
             }
@@ -2023,13 +2378,14 @@ impl App {
             return;
         }
         let chord = keys::chord_of(&ev).unwrap_or_default();
-        if chord == "^C" || chord == "Esc" || chord == "^X" || chord == "F2" {
+        if chord == "^C" || chord == "Esc" || chord == "F2" {
             self.mode = Mode::Edit;
             self.confirm_needed_after_save = None;
             self.set_status("[ Cancelled ]");
             return;
         }
-        if chord == "^G" || chord == "F1" {
+        let help_chord = if self.keymap.is_modern() { "^H" } else { "^G" };
+        if chord == help_chord || chord == "F1" {
             self.mode = Mode::Edit;
             self.enter_help();
             return;
@@ -2081,10 +2437,14 @@ impl App {
                 "M-B" => { prompt.kind = PromptKind::WhereIs { regex, case_sensitive, backwards: !backwards, replace }; self.mode = Mode::Prompt(prompt); return; }
                 "^R" => { prompt.kind = PromptKind::WhereIs { regex, case_sensitive, backwards, replace: !replace }; self.mode = Mode::Prompt(prompt); return; }
                 "^T" | "^_" => {
-                    let nk = PromptKind::GoToLine { text_mode: true, regex, case_sensitive, backwards };
-                    self.mode = Mode::Prompt(Prompt::new(nk, String::new(), self.from_dir_string()));
+                    let nk = PromptKind::GoToLine { text_mode: false, regex, case_sensitive, backwards: false };
+                    let mut np = Prompt::new(nk, prompt.input.clone(), self.from_dir_string());
+                    np.cursor = prompt.cursor;
+                    self.mode = Mode::Prompt(np);
                     return;
                 }
+                "^Y" => { self.mode = Mode::Edit; self.wipe_status(); self.dispatch_action(Action::FirstLine); return; }
+                "^V" => { self.mode = Mode::Edit; self.wipe_status(); self.dispatch_action(Action::LastLine); return; }
                 _ => { if self.prompt_text_edit(&mut prompt, ev) { self.mode = Mode::Prompt(prompt); } return; }
             },
             PromptKind::ReplaceWith { find, regex, case_sensitive, backwards } => match chord.as_str() {
@@ -2107,9 +2467,16 @@ impl App {
             },
             PromptKind::GoToLine { text_mode, regex, case_sensitive, backwards } => match chord.as_str() {
                 "^T" | "^_" => {
-                    prompt.kind = PromptKind::GoToLine { text_mode: !text_mode, regex, case_sensitive, backwards };
-                    self.mode = Mode::Prompt(prompt); return;
+                    let nk = PromptKind::WhereIs { regex, case_sensitive, backwards: false, replace: false };
+                    let mut np = Prompt::new(nk, prompt.input.clone(), self.from_dir_string());
+                    np.cursor = prompt.cursor;
+                    self.mode = Mode::Prompt(np);
+                    return;
                 }
+                "^Y" => { self.mode = Mode::Edit; self.wipe_status(); self.dispatch_action(Action::FirstLine); return; }
+                "^V" => { self.mode = Mode::Edit; self.wipe_status(); self.dispatch_action(Action::LastLine); return; }
+                "^W" => { self.mode = Mode::Edit; self.wipe_status(); self.dispatch_action(Action::ParaBegin); return; }
+                "^O" => { self.mode = Mode::Edit; self.wipe_status(); self.dispatch_action(Action::ParaEnd); return; }
                 "M-C" if text_mode => {
                     prompt.kind = PromptKind::GoToLine { text_mode, regex, case_sensitive: !case_sensitive, backwards };
                     self.mode = Mode::Prompt(prompt); return;
@@ -2124,28 +2491,33 @@ impl App {
                 }
                 _ => { if self.prompt_text_edit(&mut prompt, ev) { self.mode = Mode::Prompt(prompt); } return; }
             },
-            PromptKind::WriteFile { dos, mac, append, prepend, backup } => match chord.as_str() {
-                "M-D" => { prompt.kind = PromptKind::WriteFile { dos: !dos, mac: if dos { mac } else { false }, append, prepend, backup }; self.mode = Mode::Prompt(prompt); return; }
-                "M-M" => { prompt.kind = PromptKind::WriteFile { dos: if mac { dos } else { false }, mac: !mac, append, prepend, backup }; self.mode = Mode::Prompt(prompt); return; }
+            PromptKind::WriteFile { dos, append, prepend, backup } => match chord.as_str() {
+                "M-D" => { prompt.kind = PromptKind::WriteFile { dos: !dos, append, prepend, backup }; self.mode = Mode::Prompt(prompt); return; }
                 "M-A" => {
                     let new_append = !append;
-                    prompt.kind = PromptKind::WriteFile { dos, mac, append: new_append, prepend: if new_append { false } else { prepend }, backup };
+                    prompt.kind = PromptKind::WriteFile { dos, append: new_append, prepend: if new_append { false } else { prepend }, backup };
                     if new_append { prompt.input.clear(); prompt.cursor = 0; prompt.hist_index = None; }
                     self.mode = Mode::Prompt(prompt); return;
                 }
                 "M-P" => {
                     let new_prepend = !prepend;
-                    prompt.kind = PromptKind::WriteFile { dos, mac, append: if new_prepend { false } else { append }, prepend: new_prepend, backup };
+                    prompt.kind = PromptKind::WriteFile { dos, append: if new_prepend { false } else { append }, prepend: new_prepend, backup };
                     if new_prepend { prompt.input.clear(); prompt.cursor = 0; prompt.hist_index = None; }
                     self.mode = Mode::Prompt(prompt); return;
                 }
                 "M-B" => {
                     let nb = !backup;
                     self.write_backup_persist = nb;
-                    prompt.kind = PromptKind::WriteFile { dos, mac, append, prepend, backup: nb };
+                    prompt.kind = PromptKind::WriteFile { dos, append, prepend, backup: nb };
                     self.mode = Mode::Prompt(prompt); return;
                 }
                 "^T" => { self.open_browser_for_prompt(prompt); return; }
+                "^Q" if !self.settings.preserve => {
+                    self.mode = Mode::Edit;
+                    self.exit_code = 2;
+                    self.close_buffer_without_saving();
+                    return;
+                }
                 _ => { if self.prompt_text_edit(&mut prompt, ev) { self.mode = Mode::Prompt(prompt); } return; }
             },
             PromptKind::ReadFile { new_buffer, noconvert } => match chord.as_str() {
@@ -2162,13 +2534,17 @@ impl App {
             PromptKind::Execute { new_buffer, pipe, insert_output } => match chord.as_str() {
                 "M-F" => { prompt.kind = PromptKind::Execute { new_buffer: !new_buffer, pipe, insert_output }; self.mode = Mode::Prompt(prompt); return; }
                 "M-\\" => { prompt.kind = PromptKind::Execute { new_buffer, pipe: !pipe, insert_output }; self.mode = Mode::Prompt(prompt); return; }
-                "^X" => { prompt.kind = PromptKind::Execute { new_buffer, pipe, insert_output: !insert_output }; self.mode = Mode::Prompt(prompt); return; }
-                "^T" | "^S" => { self.mode = Mode::Edit; self.run_spell(); return; }
-                "^J" => { self.mode = Mode::Edit; self.dispatch_action(Action::FullJustify); return; }
-                "^V" => { self.mode = Mode::Edit; self.dispatch_action(Action::CutTillEof); return; }
-                "^Y" => { self.mode = Mode::Edit; self.run_linter(); return; }
-                "^O" => { self.mode = Mode::Edit; self.run_formatter(); return; }
-                "^Z" => { self.suspend(); self.mode = Mode::Prompt(prompt); return; }
+                "^X" => {
+                    let nk = PromptKind::ReadFile { new_buffer, noconvert: self.settings.noconvert };
+                    prompt.kind = nk;
+                    self.mode = Mode::Prompt(prompt); return;
+                }
+                "^T" | "^S" => { self.foretext = prompt.input.clone(); self.mode = Mode::Edit; self.run_spell(); return; }
+                "^J" => { self.foretext = prompt.input.clone(); self.mode = Mode::Edit; self.dispatch_action(Action::FullJustify); return; }
+                "^V" => { self.foretext = prompt.input.clone(); self.mode = Mode::Edit; self.dispatch_action(Action::CutTillEof); return; }
+                "^Y" => { self.foretext = prompt.input.clone(); self.mode = Mode::Edit; self.run_linter(); return; }
+                "^O" => { self.foretext = prompt.input.clone(); self.mode = Mode::Edit; self.run_formatter(); return; }
+                "^Z" => { self.foretext = prompt.input.clone(); self.suspend(); self.mode = Mode::Prompt(prompt); return; }
                 _ => { if self.prompt_text_edit(&mut prompt, ev) { self.mode = Mode::Prompt(prompt); } return; }
             },
             PromptKind::SaveConfirm { .. } | PromptKind::SaveAsConfirm { .. } => { self.mode = Mode::Edit; }
@@ -2322,7 +2698,7 @@ impl App {
                     self.goto_line_column(&prompt.input);
                 }
             }
-            PromptKind::WriteFile { dos, mac, append, prepend, backup } => {
+            PromptKind::WriteFile { dos, append, prepend, backup } => {
                 self.mode = Mode::Edit;
                 let path = PathBuf::from(prompt.input.trim());
                 if path.as_os_str().is_empty() {
@@ -2332,12 +2708,12 @@ impl App {
                 let current = self.doc().filename.clone();
                 let different = !current.as_os_str().is_empty() && absolute_path(&current) != absolute_path(&path) && !append && !prepend;
                 if different {
-                    let kind = PromptKind::SaveAsConfirm { path: prompt.input.clone(), dos, mac, append, prepend, backup };
+                    let kind = PromptKind::SaveAsConfirm { path: prompt.input.clone(), dos, append, prepend, backup };
                     self.mode = Mode::Prompt(Prompt::new(kind, String::new(), self.from_dir_string()));
                     return;
                 }
                 let then = self.confirm_needed_after_save.take();
-                if self.write_buffer_to(&path, dos, mac, append, prepend, backup).is_ok() {
+                if self.write_buffer_to(&path, dos, append, prepend, backup).is_ok() {
                     if then.is_some() {
                         self.close_current_now();
                     }
@@ -2354,6 +2730,7 @@ impl App {
             }
             PromptKind::Execute { new_buffer, pipe, insert_output } => {
                 self.mode = Mode::Edit;
+                self.foretext.clear();
                 self.execute_command(prompt.input.trim(), new_buffer, pipe, insert_output);
             }
             PromptKind::SaveConfirm { .. } | PromptKind::SaveAsConfirm { .. } => {}
@@ -2363,16 +2740,28 @@ impl App {
     fn goto_line_column(&mut self, input: &str) {
         let input = input.trim();
         if input.is_empty() {
+            self.set_status("[ Cancelled ]");
             return;
         }
-        let (ls, cs) = match input.split_once(',') {
-            Some((a, b)) => (a.trim(), Some(b.trim())),
-            None => (input, None),
+        let mut relative = false;
+        let mut body = input;
+        if input.starts_with("++") || input.starts_with("--") {
+            relative = true;
+            body = &input[1..];
+        }
+        let split_at = body.find([',', '.', ':']);
+        let (ls, cs) = match split_at {
+            Some(i) => (body[..i].trim(), Some(body[i + 1..].trim())),
+            None => (body, None),
         };
-        let Ok(line) = ls.parse::<isize>() else {
-            self.set_error(format!("Invalid line number: {}", ls));
+        let Ok(mut line) = ls.parse::<isize>() else {
+            self.set_error("[ Invalid line or column number ]");
             return;
         };
+        if relative {
+            line += self.doc().cursor.line as isize + 1;
+            if line < 1 { line = 1; }
+        }
         let target = self.doc().resolve_line(line);
         let opts = self.edit_opts();
         let col0 = match cs {
@@ -2384,7 +2773,7 @@ impl App {
                     (len + n + 1).max(1) as usize - 1
                 }
                 Err(_) => {
-                    self.set_error(format!("Invalid column number: {}", c));
+                    self.set_error("[ Invalid line or column number ]");
                     return;
                 }
             },
@@ -2509,10 +2898,13 @@ impl App {
 
     fn show_replace_match(&mut self, state: &ReplaceState) {
         if let Some((a, b)) = state.current_match {
-            let d = self.doc_mut();
-            d.mark = Some(a);
-            d.cursor = b;
-            d.wanted_col = None;
+            {
+                let d = self.doc_mut();
+                d.mark = Some(a);
+                d.cursor = b;
+                d.wanted_col = None;
+            }
+            self.snug_search_viewport(b);
         }
     }
 
@@ -2653,42 +3045,50 @@ impl App {
             }
             return;
         }
-        match chord.as_str() {
-            "^X" | "F2" | "q" | "Q" | "Esc" | "^C" => {
-                self.mode = Mode::Edit;
-                self.wipe_status();
-                return;
-            }
-            "^G" | "F1" => {
-                self.mode = Mode::Edit;
-                self.wipe_status();
-                return;
-            }
-            "^W" | "F6" => {
+        let modern = self.keymap.is_modern();
+        let closes = if modern {
+            matches!(chord.as_str(), "^H" | "^Q" | "F2" | "Esc" | "^C" | "q" | "Q")
+        } else {
+            matches!(chord.as_str(), "^X" | "F2" | "q" | "Q" | "Esc" | "^C" | "^G" | "F1")
+        };
+        if closes {
+            self.mode = Mode::Edit;
+            self.wipe_status();
+            return;
+        }
+        let search_key = if modern { "^F" } else { "^W" };
+        if chord == search_key || chord == "F6" {
+            h.search = Some(String::new());
+            self.mode = Mode::Help(h);
+            return;
+        }
+        let forward_key = if modern { "^G" } else { "M-W" };
+        let backward_key = if modern { "^D" } else { "M-Q" };
+        if chord == forward_key || chord == "M-F" || chord == backward_key || chord == "M-B" {
+            let forward = chord == forward_key || chord == "M-F";
+            if h.last_search.is_empty() {
                 h.search = Some(String::new());
-                self.mode = Mode::Help(h);
-                return;
-            }
-            "M-W" | "M-Q" => {
-                let forward = chord == "M-W";
-                if h.last_search.is_empty() {
-                    h.search = Some(String::new());
-                } else {
-                    match find_matching_line(&h.lines, h.top, forward, &h.last_search) {
-                        Some((idx, wrapped)) => {
-                            h.top = idx.saturating_sub(1).min(max_top);
-                            if wrapped { self.set_status("[ Search Wrapped ]"); } else { self.wipe_status(); }
-                        }
-                        None => self.set_status(format!("[ \"{}\" not found ]", h.last_search)),
+            } else {
+                match find_matching_line(&h.lines, h.top, forward, &h.last_search) {
+                    Some((idx, wrapped)) => {
+                        h.top = idx.saturating_sub(1).min(max_top);
+                        if wrapped { self.set_status("[ Search Wrapped ]"); } else { self.wipe_status(); }
                     }
+                    None => self.set_status(format!("[ \"{}\" not found ]", h.last_search)),
                 }
-                self.mode = Mode::Help(h);
-                return;
             }
-            "Down" | "^N" | "j" => h.top = (h.top + 1).min(max_top),
-            "Up" | "^P" | "k" => h.top = h.top.saturating_sub(1),
-            "PgDn" | "^V" | "Space" | "F8" => h.top = (h.top + page).min(max_top),
-            "PgUp" | "^Y" | "Bsp" | "F7" => h.top = h.top.saturating_sub(page),
+            self.mode = Mode::Help(h);
+            return;
+        }
+        match chord.as_str() {
+            "Down" | "j" => h.top = (h.top + 1).min(max_top),
+            "Up" | "k" => h.top = h.top.saturating_sub(1),
+            "^N" if !modern => h.top = (h.top + 1).min(max_top),
+            "^P" if !modern => h.top = h.top.saturating_sub(1),
+            "PgDn" | "Space" | "F8" => h.top = (h.top + page).min(max_top),
+            "^V" if !modern => h.top = (h.top + page).min(max_top),
+            "PgUp" | "Bsp" | "F7" => h.top = h.top.saturating_sub(page),
+            "^Y" if !modern => h.top = h.top.saturating_sub(page),
             "Home" | "M-\\" | "^Home" => h.top = 0,
             "End" | "M-/" | "^End" => h.top = h.lines.len().saturating_sub(self.layout().edit_h as usize),
             _ => {}
@@ -2841,18 +3241,27 @@ impl App {
             return;
         }
         let chord = keys::chord_of(&ev).unwrap_or_default();
+        let modern = self.keymap.is_modern();
         let rows = self.layout().edit_h.max(1) as usize;
-        match chord.as_str() {
-            "^T" | "^C" | "F2" | "Esc" | "^X" => {
-                // Return to the prompt that opened the browser.
+        if modern {
+            if matches!(chord.as_str(), "^T" | "^C" | "F2" | "Esc" | "^Q" | "^H") {
                 self.mode = Mode::Prompt(b.return_prompt);
                 return;
             }
-            "^G" | "F1" => {
+            if chord == "F1" {
                 self.mode = Mode::Prompt(b.return_prompt);
                 self.enter_help();
                 return;
             }
+        } else if matches!(chord.as_str(), "^T" | "^C" | "F2" | "Esc" | "^X") {
+            self.mode = Mode::Prompt(b.return_prompt);
+            return;
+        } else if chord == "^G" || chord == "F1" {
+            self.mode = Mode::Prompt(b.return_prompt);
+            self.enter_help();
+            return;
+        }
+        match chord.as_str() {
             "Enter" | "^M" => {
                 if let Some(e) = b.entries.get(b.selected).cloned() {
                     if e.is_dir {
@@ -2879,7 +3288,7 @@ impl App {
                 }
                 return;
             }
-            "Down" | "^N" => {
+            "Down" => {
                 let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
                 let n = b.entries.len();
                 if n > 0 {
@@ -2888,24 +3297,48 @@ impl App {
                     if next < n { b.selected = next; } else if col < ncols && (b.selected / ncols + 1) * ncols + col < n { b.selected = next.min(n - 1); }
                 }
             }
-            "Up" | "^P" => {
+            "^N" if !modern => {
+                let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
+                let n = b.entries.len();
+                if n > 0 {
+                    let col = b.selected % ncols;
+                    let next = b.selected.saturating_add(ncols);
+                    if next < n { b.selected = next; } else if col < ncols && (b.selected / ncols + 1) * ncols + col < n { b.selected = next.min(n - 1); }
+                }
+            }
+            "Up" => {
                 let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
                 b.selected = b.selected.saturating_sub(ncols);
             }
-            "Right" | "^F" => {
+            "^P" if !modern => {
+                let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
+                b.selected = b.selected.saturating_sub(ncols);
+            }
+            "Right" => {
                 let n = b.entries.len();
                 if b.selected + 1 < n { b.selected += 1; }
             }
-            "Left" | "^B" => {
+            "Left" => {
                 b.selected = b.selected.saturating_sub(1);
             }
-            "PgDn" | "^V" | "F8" => {
+            "PgDn" | "F8" => {
                 let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
                 let rows = self.layout().edit_h.max(1) as usize;
                 let n = b.entries.len();
                 b.selected = (b.selected + ncols * rows).min(n.saturating_sub(1));
             }
-            "PgUp" | "^Y" | "F7" | "Bsp" => {
+            "^V" if !modern => {
+                let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
+                let rows = self.layout().edit_h.max(1) as usize;
+                let n = b.entries.len();
+                b.selected = (b.selected + ncols * rows).min(n.saturating_sub(1));
+            }
+            "PgUp" | "F7" | "Bsp" => {
+                let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
+                let rows = self.layout().edit_h.max(1) as usize;
+                b.selected = b.selected.saturating_sub(ncols * rows);
+            }
+            "^Y" if !modern => {
                 let (ncols, _) = browser_grid(&b.entries, self.edit_cols(&self.layout()).max(1));
                 let rows = self.layout().edit_h.max(1) as usize;
                 b.selected = b.selected.saturating_sub(ncols * rows);
@@ -2918,18 +3351,21 @@ impl App {
             "^L" | "^R" => {
                 self.refresh_browser(&mut b);
             }
-            "^W" | "F6" => {
+            "^F" | "^W" | "F6" => {
+                if chord == "^W" && modern { self.mode = Mode::Browser(b); return; }
                 b.pending_search = Some((String::new(), true, false, false));
                 self.mode = Mode::Browser(b);
                 return;
             }
-            "^Q" => {
+            "^B" | "^Q" => {
+                if chord == "^Q" && modern { self.mode = Mode::Browser(b); return; }
                 b.pending_search = Some((String::new(), false, false, false));
                 self.mode = Mode::Browser(b);
                 return;
             }
-            "M-W" | "M-Q" => {
-                b.pending_search = Some((String::new(), chord == "M-W", false, false));
+            "^D" | "^G" | "M-W" | "M-Q" | "M-F" | "M-B" => {
+                let forward = chord == "M-W" || chord == "M-F" || chord == "^G";
+                b.pending_search = Some((String::new(), forward, false, false));
                 self.mode = Mode::Browser(b);
                 return;
             }
@@ -3076,6 +3512,18 @@ impl App {
             }
             Down(event::MouseButton::Left) if matches!(self.mode, Mode::Edit) => {
                 let l = self.layout();
+                if self.settings.indicator && l.edit_h > 1 && me.column == self.screen_w.saturating_sub(1)
+                    && me.row >= l.edit_top && me.row < l.edit_top + l.edit_h {
+                    let midrow = (me.row - l.edit_top) as usize;
+                    let mouse_y = if midrow > 0 { midrow + 1 } else { 0 };
+                    let total = self.doc().lines.len();
+                    let target = (total * mouse_y / l.edit_h as usize + 1).clamp(1, total.max(1));
+                    let opts = self.edit_opts();
+                    let col = self.doc().cursor_display_col(&opts);
+                    let bcol = self.doc().col_for_display(target - 1, col, &opts);
+                    self.doc_mut().set_cursor(Pos { line: target - 1, col: bcol });
+                    return;
+                }
                 if me.row >= l.edit_top && me.row < l.edit_top + l.edit_h {
                     let margin = if self.settings.linenumbers { self.margin_width() } else { 0 } as u16;
                     if me.column >= margin {
@@ -3208,6 +3656,71 @@ impl App {
     }
 }
 
+fn split_colon_filename(path: &str) -> Option<(String, isize, Option<isize>)> {
+    if !path.contains(':') || Path::new(path).exists() {
+        return None;
+    }
+    let try_strip = |colon: usize| -> Option<(String, isize, Option<isize>)> {
+        let name = &path[..colon];
+        let spec = &path[colon + 1..];
+        if name.is_empty() || spec.is_empty() || !Path::new(name).exists() {
+            return None;
+        }
+        let first = spec.bytes().next()?;
+        if !(first.is_ascii_digit() || first == b'-') {
+            return None;
+        }
+        let split_at = spec.find([',', '.', ':']);
+        let (ls, cs) = match split_at {
+            Some(i) => (&spec[..i], Some(&spec[i + 1..])),
+            None => (spec, None),
+        };
+        let line = ls.parse::<isize>().ok()?;
+        let col = match cs {
+            Some(c) => Some(c.parse::<isize>().ok()?),
+            None => None,
+        };
+        Some((name.to_string(), line, col))
+    };
+    let mut colons: Vec<usize> = path.match_indices(':').map(|(i, _)| i).collect();
+    while let Some(colon) = colons.pop() {
+        if let Some(found) = try_strip(colon) {
+            return Some(found);
+        }
+        if colons.is_empty() {
+            break;
+        }
+    }
+    None
+}
+
+pub(crate) fn united_page_start(column: usize, brink: usize, w: usize, jumpy: bool) -> usize {
+    const CUSHION: usize = 3;
+    if column < CUSHION {
+        0
+    } else if column < brink + CUSHION {
+        if jumpy {
+            if column > w / 2 { column - w / 2 } else { 0 }
+        } else {
+            column - CUSHION
+        }
+    } else if column > brink + w.saturating_sub(CUSHION + 1) {
+        column + (if jumpy { w / 2 } else { CUSHION }) + 1 - w
+    } else {
+        brink
+    }
+}
+
+pub(crate) fn solo_page_start(column: usize, w: usize, softwrap: bool) -> usize {
+    if column == 0 || column + 2 < w || softwrap {
+        0
+    } else if w > 8 {
+        column - 6 - (column - 6) % (w - 8)
+    } else {
+        column.saturating_sub(w - 2)
+    }
+}
+
 fn char_display_width(ch: char, current_col: usize, opts: &EditOpts) -> usize {
     if ch == '\t' {
         let ts = opts.tabsize.max(1);
@@ -3216,6 +3729,22 @@ fn char_display_width(ch: char, current_col: usize, opts: &EditOpts) -> usize {
         2
     } else {
         unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0).max(1)
+    }
+}
+
+fn preserve_timestamps(src: &Path, dst: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::MetadataExt;
+    if let Ok(meta) = std::fs::metadata(src) {
+        if let Ok(cpath) = std::ffi::CString::new(dst.as_os_str().as_bytes()) {
+            let times = [
+                libc::timespec { tv_sec: meta.atime() as libc::time_t, tv_nsec: meta.atime_nsec() as libc::c_long },
+                libc::timespec { tv_sec: meta.mtime() as libc::time_t, tv_nsec: meta.mtime_nsec() as libc::c_long },
+            ];
+            unsafe {
+                libc::utimensat(libc::AT_FDCWD, cpath.as_ptr(), times.as_ptr(), 0);
+            }
+        }
     }
 }
 
@@ -3230,6 +3759,7 @@ fn make_simple_backup(path: &Path) -> io::Result<()> {
     if let Ok(meta) = std::fs::metadata(path) {
         let _ = std::fs::set_permissions(&backup, meta.permissions());
     }
+    preserve_timestamps(path, &backup);
     Ok(())
 }
 
@@ -3246,6 +3776,7 @@ fn make_numbered_backup(path: &Path, dir: &Path) -> io::Result<()> {
             if let Ok(meta) = std::fs::metadata(path) {
                 let _ = std::fs::set_permissions(&candidate, meta.permissions());
             }
+            preserve_timestamps(path, &candidate);
             return Ok(());
         }
     }
@@ -3360,95 +3891,106 @@ fn wrap_plain_lines(lines: &[String], width: usize) -> Vec<String> {
 // ----- help text -----
 
 pub fn build_help_lines() -> Vec<String> {
-    let mut v: Vec<String> = Vec::new();
-    let mut push = |s: &str| v.push(s.to_string());
-    push("Main nano help text");
-    push("");
-    push(" The nanomd editor is designed to emulate the functionality and ease-of-use of GNU nano 7.2.");
-    push(" The top line shows the program version, the current filename, and whether the file is modified.");
-    push(" The editor window shows the file being edited. The status line shows messages and prompts.");
-    push(" The bottom two lines show the most commonly used shortcuts.");
-    push("");
-    push(" Shortcuts are written as follows: Control-key sequences are notated with a '^' and can be");
-    push(" entered by using the Ctrl key or pressing Esc twice. Meta-key sequences are notated with");
-    push(" an 'M-' and can be entered using Alt, Cmd or Esc. M-V starts verbatim Unicode/control input.");
-    push("");
-    push("Main editor shortcuts:");
-    push("  ^G (F1)   Display this help text                 ^X (F2)   Close the current buffer / exit");
-    push("  ^O (F3)   Write the current buffer to disk       ^R (Ins)  Insert another file");
-    push("  ^W (F6)   Search forward                        ^Q        Search backward");
-    push("  ^\\ (M-R)  Replace                               ^K (F9)   Cut line / marked region");
-    push("  ^U (F10)  Paste the cutbuffer                    ^T        Execute a command");
-    push("  ^J (F4)   Justify the current paragraph          ^C (F11)  Report cursor location");
-    push("  ^/ (M-G)  Go to line and column                  ^S        Save file without prompting");
-    push("");
-    push("Cursor movement:");
-    push("  ^B / Left        Back one character              ^F / Right      Forward one character");
-    push("  ^A / Home        Beginning of line (smart home)  ^E / End        End of line");
-    push("  ^P / Up          Previous line                   ^N / Down       Next line");
-    push("  ^Left / M-Space  Previous word                   ^Right/^Space   Next word");
-    push("  ^Up / M-7        Previous block                  ^Down / M-8     Next block");
-    push("  ^Y / PgUp (F7)   Previous page                   ^V / PgDn (F8)  Next page");
-    push("  M-\\ / ^Home      First line                      M-/ / ^End      Last line");
-    push("  M-9 / M-(        Beginning of paragraph          M-0 / M-)       End of paragraph");
-    push("  M-]              Go to matching bracket           M-Up / M-Down   Scroll view up/down");
-    push("  M-- / M-+        Scroll view up/down             ^L              Center current line");
-    push("");
-    push("Marking, cutting and copying:");
-    push("  ^6 / M-A / ^^    Set or unset the mark            M-6 / M-^       Copy line / marked region");
-    push("  ^K (F9)          Cut line / marked region         M-T             Cut from cursor to EOF");
-    push("  M-Del            Zap line / region (no cutbuffer) M-Bsp           Chop word to the left");
-    push("  ^Del             Chop word to the right           ^U (F10)        Paste cutbuffer");
-    push("  ^]               Complete the current word         M-3             Comment / uncomment lines");
-    push("  M-} / Tab        Indent line / marked lines       M-{ / Sh-Tab    Unindent");
-    push("");
-    push("Undo, macros, anchors and insertion:");
-    push("  M-U              Undo the last operation          M-E             Redo");
-    push("  M-:              Start / stop recording a macro   M-;             Run the last macro");
-    push("  M-Ins            Place / remove an anchor         M-PgUp / M-PgDn Jump to previous/next anchor");
-    push("  M-V              Insert the next keystroke verbatim (hex code point)");
-    push("  ^T               Execute a command (^T^T spell check in execute prompt)");
-    push("");
-    push("Files and buffers:");
-    push("  M-, M-< M-Left   Switch to previous buffer        M-. M-> M-Right Switch to next buffer");
-    push("  ^O (F3)          Write Out (M-D DOS, M-M Mac, M-A append, M-P prepend, M-B backup, ^T browse)");
-    push("  ^R (Ins, F5)     Read File (M-F new buffer, M-N no conversion, ^X execute command, ^T browse)");
-    push("  ^X (F2)          Close current buffer; exits when the last buffer is closed");
-    push("  M-D              Count lines, words and characters");
-    push("");
-    push("Searching and replacing:");
-    push("  ^W (F6)          Search forward                   ^Q              Search backward");
-    push("  M-W / M-Q        Next / previous occurrence       ^\\ / M-R        Replace");
-    push("  In search prompts: M-C case sensitivity, M-R regular expressions, M-B backwards,");
-    push("  ^R toggles replace, ^T toggles Go To Line, ^P/^N recall history.");
-    push("");
-    push("Runtime toggles:");
-    push("  M-C constant cursor position   M-S / M-$ soft wrapping       M-N / M-# line numbers");
-    push("  M-P whitespace display         M-Y syntax highlighting       M-H smart home key");
-    push("  M-I auto indent                M-K cut to end                M-L hard wrapping");
-    push("  M-O tabs to spaces             M-M mouse support             M-X help lines");
-    push("  M-Z hidden interface (zero)    M-B linter                    M-F formatter");
-    push("  F12 spell check");
-    push("");
-    push("nanomd extras (not in GNU nano):");
-    push("  M-1              Toggle rendered GitHub Markdown preview (Mermaid, KaTeX, images)");
-    push("  M-2              Cycle image mode: auto -> graphics -> blocks -> off");
-    push("  In preview: arrows/PgUp/PgDn/Home/End scroll, q/Esc/M-1/^X returns to editing.");
-    push("");
-    push("Configuration:");
-    push("  nanomd reads /etc/nanorc, then ~/.nanorc, $XDG_CONFIG_HOME/nano/nanorc or");
-    push("  ~/.config/nano/nanorc, and supports set/unset, include, syntax, color, icolor,");
-    push("  header, comment, tabgives, linter, formatter, extendsyntax, bind and unbind.");
-    push("  Use -f FILE for one specific rcfile, or -I to ignore all rcfiles. M-1 and M-2 can be");
-    push("  rebound with: bind M-1 preview main   /   bind M-2 cycleimagemode main");
-    v
+    let text = r#"Main nano help text
+
+ The nanomd editor is designed to emulate the functionality and ease-of-use of GNU nano 9.4.
+ The top line shows the program version, the current filename, and whether the file is modified.
+ The editor window shows the file being edited. The status line shows messages and prompts.
+ The bottom two lines show the most commonly used shortcuts.
+
+ Shortcuts are written as follows: Control-key sequences are notated with a '^' and can be
+ entered by using the Ctrl key or pressing Esc twice. Meta-key sequences are notated with
+ an 'M-' and can be entered using Alt, Cmd or Esc. M-V starts verbatim Unicode/control input.
+
+Main editor shortcuts (classic bindings):
+  ^G (F1)   Display this help text                 ^X (F2)   Close the current buffer / exit
+  ^O (F3)   Write the current buffer to disk       ^R (Ins)  Insert another file
+  ^F / ^W   Search forward                        ^B / ^Q   Search backward
+  ^\ (M-R)  Replace                               ^K (F9)   Cut line / marked region
+  ^U (F10)  Paste the cutbuffer                    ^T        Execute a command
+  ^J (F4)   Justify the current paragraph          ^C (F11)  Report cursor location
+  ^/ (M-G)  Go to line and column                  ^S        Save file without prompting
+  M-F / M-W Next search match                     M-B / M-Q Previous search match
+  M-< / M-> Scroll viewport left/right             M-%       Cycle center/top/bottom
+  M-Home    First row of viewport                  M-End     Last row of viewport
+  M-" / M-Ins Place/remove anchor                  M-'       Jump to next anchor
+  M-PgUp / M-PgDn Jump to previous / next anchor
+
+Cursor movement:
+  Left / Right     Back / forward one character    Home / End      Beginning / end of line
+  ^A / ^E          Beginning / end of line         Up / ^P         Previous line
+  Down / ^N        Next line                       ^Left / M-Space Previous word
+  ^Right / ^Space  Next word                       ^Up / M-7       Previous block
+  ^Down / M-8      Next block                       M-9 / M-(       Beginning of paragraph
+  M-0 / M-)        End of paragraph                 PgUp / ^Y (F7)  Previous page
+  PgDn / ^V (F8)   Next page                       M-\ / ^Home     First line
+  M-/ / ^End       Last line                       M-]             Go to matching bracket
+  M-Up / M-- / M-_ Scroll view up                  M-Down / M-+ / M-= Scroll view down
+
+Marking, cutting and copying:
+  ^6 / M-A / ^^    Set or unset the mark           M-6 / M-^       Copy line / marked region
+  ^K (F9)          Cut line / marked region        M-T             Cut from cursor to EOF
+  M-Del            Zap line / region (no cutbuffer) M-Bsp          Chop word to the left
+  ^Del             Chop word to the right          ^U (F10)        Paste cutbuffer
+  ^]               Complete the current word       M-3             Comment / uncomment lines
+  M-} / Tab        Indent line / marked lines      M-{ / Sh-Tab    Unindent
+
+Undo, macros, anchors and insertion:
+  M-U              Undo the last operation         M-E             Redo
+  M-:              Start / stop recording a macro  M-;             Run the last macro
+  M-V              Insert the next keystroke verbatim (hex code point)
+  ^T               Execute a command; ^T^Z suspends, ^T^Y lints, ^T^O formats
+
+Files and buffers:
+  M-,              Switch to previous buffer       M-.             Switch to next buffer
+  M-Left / M-Right Switch to previous/next buffer
+  ^O (F3)          Write Out (M-D DOS, M-A append, M-P prepend, M-B backup, ^Q discard, ^T browse)
+  ^R (Ins, F5)     Read File (M-F new buffer, M-N no conversion, ^X execute command, ^T browse)
+  ^X (F2)          Close current buffer; exits when the last buffer is closed
+  M-D              Count lines, words and characters
+
+Searching and replacing:
+  ^F / ^W (F6)     Search forward                   ^B / ^Q         Search backward
+  M-F / M-W        Next occurrence                  M-B / M-Q       Previous occurrence
+  ^\ / M-R        Replace
+  In search prompts: M-C case sensitivity, M-R regular expressions, M-B backwards,
+  ^R toggles replace, ^T switches between Search and Go To Line, ^P/^N recall history.
+  Go To Line accepts ++N/--N (relative) and ^W/^O paragraph jumps; ^Y/^V first/last line.
+
+Modern bindings (-/ or set modernbindings):
+  ^H help, ^Q exit, ^X cut, ^C copy, ^V paste, ^Z undo, ^Y redo, ^O open, ^W write,
+  ^R replace, ^G find next, ^D find previous, ^A mark, ^T go to line, ^P location, ^E execute,
+  ^F search forward, ^B search backward, ^S save.
+
+Runtime toggles:
+  M-C constant cursor position   M-S / M-$ soft wrapping       M-N / M-# line numbers
+  M-P whitespace display         M-Y syntax highlighting       M-H smart home key
+  M-I auto indent                M-K cut to end                M-L hard wrapping
+  M-O tabs to spaces             M-M mouse support             M-X help lines
+  M-Z hidden interface (zero)    F12 spell check
+  Linter: ^T then ^Y (PgUp/PgDn cycle messages); Formatter: ^T then ^O
+
+nanomd extras (not in GNU nano):
+  M-1              Toggle rendered GitHub Markdown preview (Mermaid, KaTeX, images)
+  M-2              Cycle image mode: auto -> graphics -> blocks -> off
+  In preview: arrows/PgUp/PgDn/Home/End scroll, q/Esc/M-1/^X returns to editing.
+
+Configuration:
+  nanomd reads /etc/nanorc, then ~/.nanorc, $XDG_CONFIG_HOME/nano/nanorc or
+  ~/.config/nano/nanorc, and supports set/unset, include, syntax, color, icolor,
+  header, comment, tabgives, linter, formatter, extendsyntax, bind/unbind and string binds.
+  Options include colonparsing (-@), solosidescroll (-1), listsyntaxes (-z), newbuffer (-F),
+  modernbindings (-/), whitespace, arrowcolor, and anchors saved with positionlog.
+  Use -f FILE for one specific rcfile, or -I to ignore all rcfiles. M-1 and M-2 can be
+  rebound with: bind M-1 preview main   /   bind M-2 cycleimagemode main"#;
+    text.lines().map(|l| l.to_string()).collect()
 }
 
 // ----- run entry point -----
 
 pub fn run(cli: Cli, cfg: Config) -> i32 {
     if !io::stdout().is_terminal() {
-        eprintln!("nanomd: standard output is not a terminal");
+        eprintln!("Standard output is not a terminal");
         return 1;
     }
     if !io::stdin().is_terminal() && cli.files.iter().all(|f| f.path != "-") {

@@ -51,8 +51,9 @@ def main():
     key("C-w"); typ("beta"); time.sleep(0.2)
     key("C-x"); time.sleep(0.25)
     check("clean exit after history/position session", not alive(), cap())
-    hist = open(home + "/.nano/search_history").read() if os.path.exists(home + "/.nano/search_history") else ""
-    pos = open(home + "/.nano/filepos_history").read() if os.path.exists(home + "/.nano/filepos_history") else ""
+    state = home + "/.local/share/nano"
+    hist = open(state + "/search_history").read() if os.path.exists(state + "/search_history") else ""
+    pos = open(state + "/filepos_history").read() if os.path.exists(state + "/filepos_history") else ""
     check("search history saved", "beta" in hist, hist)
     check("position history saved (search result beta is line 1 col 7)", "/tmp/nmfeat.txt 1 7" in pos, pos)
     # reopen: position restored; then move and exit again to check second position
@@ -65,7 +66,7 @@ def main():
     check("search history recalled with Up", "second line here" in cap())
     key("C-x"); time.sleep(0.25)
     # after searching "beta" from line 2 end, wraps to line 1; then move to line 2 via Down? verify position saved again
-    pos2 = open(home + "/.nano/filepos_history").read() if os.path.exists(home + "/.nano/filepos_history") else ""
+    pos2 = open(state + "/filepos_history").read() if os.path.exists(state + "/filepos_history") else ""
     check("second session updated position history", "/tmp/nmfeat.txt" in pos2 and (" 1 7" in pos2 or " 2 " in pos2), pos2)
     # ---------- custom bind/unbind ----------
     rc = "/tmp/nmfeat.rc"
@@ -81,7 +82,7 @@ def main():
     # ---------- syntax comment, spell, linter, formatter ----------
     os.makedirs("/tmp/nmbin", exist_ok=True)
     open("/tmp/nmbin/fmt.sh", "w").write("#!/bin/sh\ntr a-z A-Z\n"); os.chmod("/tmp/nmbin/fmt.sh", 0o755)
-    open("/tmp/nmbin/lint.sh", "w").write('#!/bin/sh\necho "$1:1:1: demo issue"\n'); os.chmod("/tmp/nmbin/lint.sh", 0o755)
+    open("/tmp/nmbin/lint.sh", "w").write('#!/bin/sh\necho "$1:1:1: demo issue"\necho "$1:2:3: second issue"\n'); os.chmod("/tmp/nmbin/lint.sh", 0o755)
     open("/tmp/nmbin/spell.sh", "w").write('#!/bin/sh\nsed -i "s/teh/the/g" "$1"\n'); os.chmod("/tmp/nmbin/spell.sh", 0o755)
     open("/tmp/nmfeat.rc", "w").write(
         'include "/usr/share/nano/python.nanorc"\n'
@@ -96,10 +97,16 @@ def main():
     key("M-u"); time.sleep(0.15)
     key("F12"); time.sleep(0.4)
     check("F12 spell check via configured speller", "the value = 1" in cap(), cap())
-    key("M-B"); time.sleep(0.4)
-    check("M-B linter reports a message", "Linter: demo issue" in cap(), cap())
-    key("M-F"); time.sleep(0.5)
-    check("M-F formatter transforms buffer", "THE VALUE = 1" in cap(), cap())
+    key("C-t"); key("C-y"); time.sleep(0.4)
+    linter_screen = cap()
+    check("linter mode reports first message", "Linting --" in linter_screen and "[ demo issue ]" in linter_screen, linter_screen)
+    key("PageDown"); time.sleep(0.3)
+    check("linter cycles to next message with PageDown", "[ second issue ]" in cap(), cap())
+    key("PageUp"); time.sleep(0.3)
+    check("linter cycles back with PageUp", "[ demo issue ]" in cap(), cap())
+    key("C-x"); time.sleep(0.2)
+    key("C-t"); key("C-o"); time.sleep(0.5)
+    check("formatter via Execute menu transforms buffer", "THE VALUE = 1" in cap(), cap())
     stop()
     # ---------- execute command + pipe region ----------
     open("/tmp/nmfeat.txt", "w").write("hello world\n")
@@ -126,6 +133,66 @@ def main():
     start(f"cd /tmp/nm_write && {BIN} -I f.txt")
     key("C-o"); key("M-a"); typ("f.txt"); time.sleep(0.35)
     check("append writeout appends buffer to existing file", open("/tmp/nm_write/f.txt").read() == "Xfirst\nXfirst\n", open("/tmp/nm_write/f.txt").read())
+    stop()
+    # ---------- backup timestamp preservation ----------
+    old_time = 1000000000.0
+    open("/tmp/nm_write/f.txt", "w").write("first\n")
+    os.utime("/tmp/nm_write/f.txt", (old_time, old_time))
+    start(f"cd /tmp/nm_write && {BIN} -I -B f.txt")
+    typ("Y", enter=False); key("C-o"); key("Enter"); time.sleep(0.3)
+    bk_ok = os.path.exists("/tmp/nm_write/f.txt~") and abs(os.stat("/tmp/nm_write/f.txt~").st_mtime - old_time) < 1
+    check("backup preserves timestamps", bk_ok, os.stat("/tmp/nm_write/f.txt~").st_mtime if os.path.exists("/tmp/nm_write/f.txt~") else "missing")
+    stop()
+    # ---------- anchors with positionlog ----------
+    home2 = "/tmp/nmhome_anchor"
+    shutil.rmtree(home2, ignore_errors=True); os.makedirs(home2)
+    open(home2 + "/.nanorc", "w").write("set positionlog\n")
+    open("/tmp/nmanchor.txt", "w").write("one\ntwo\nthree\n")
+    start(f"HOME={home2} {BIN} -f {home2}/.nanorc /tmp/nmanchor.txt")
+    key("Down"); tmux("send-keys", "-t", S, "M-\""); time.sleep(0.2)
+    key("Down"); key("C-x"); time.sleep(0.25)
+    posfile = home2 + "/.local/share/nano/filepos_history"
+    pos_txt = open(posfile).read() if os.path.exists(posfile) else ""
+    check("anchors saved in position history", pos_txt.startswith("2 ") and "/tmp/nmanchor.txt" in pos_txt, pos_txt)
+    start(f"HOME={home2} {BIN} -f {home2}/.nanorc --minibar /tmp/nmanchor.txt")
+    key("Up"); time.sleep(0.2)
+    check("anchor restored on reopen", "\u2020" in cap(), cap())
+    key("C-x"); time.sleep(0.2); stop()
+    # ---------- exit codes on discard ----------
+    def exit_code_for(keys):
+        script = f"cd /tmp && {BIN} -I /tmp/nmfeat_exit.txt; echo $? > /tmp/nmfeat_exit.code"
+        open("/tmp/nmfeat_exit.txt", "w").write("alpha\n")
+        try: os.remove("/tmp/nmfeat_exit.code")
+        except OSError: pass
+        tmux("kill-session", "-t", S)
+        tmux("new-session", "-d", "-s", S, "-x", "80", "-y", "16", f"sh -c '{script}'")
+        time.sleep(0.4)
+        for k in keys:
+            tmux("send-keys", "-t", S, k); time.sleep(0.15)
+        time.sleep(0.3)
+        code = open("/tmp/nmfeat_exit.code").read().strip() if os.path.exists("/tmp/nmfeat_exit.code") else "alive"
+        stop()
+        return code
+    check("^O^Q exits with status 2", exit_code_for(["C-o", "C-q"]) == "2")
+    check("^X^Q exits with status 2", exit_code_for(["X", "C-x", "C-q"]) == "2")
+    # ---------- modern bindings from nanorc + string bind ----------
+    open("/tmp/nmfeat_modern.rc", "w").write('set modernbindings\nbind M-9 "hello " main\n')
+    open("/tmp/nmfeat_modern.txt", "w").write("one\n")
+    start(f"{BIN} -f /tmp/nmfeat_modern.rc /tmp/nmfeat_modern.txt")
+    key("M-9"); time.sleep(0.2)
+    scr = cap()
+    check("string bind inserts literal text", scr.splitlines()[1].startswith("hello one"), scr)
+    check("set modernbindings activates modern footer", "^H Help" in scr and "^Q Exit" in scr, scr)
+    key("C-z"); time.sleep(0.2)
+    check("modern ^Z undoes", cap().splitlines()[1].startswith("one"), cap())
+    stop()
+    # ---------- CLI new options ----------
+    out = subprocess.run([BIN, "-f", "/etc/nanorc", "-z"], capture_output=True, text=True).stdout
+    check("--listsyntaxes lists available syntaxes", out.startswith("Available syntaxes:") and " python " in out, out[:200])
+    open("/tmp/nmfeat_colon.txt", "w").write("one\ntwo\nthree\n")
+    start(f"{BIN} -I -@ /tmp/nmfeat_colon.txt:2")
+    tmux("send-keys", "-t", S, "-l", "X"); time.sleep(0.2)
+    check("--colonparsing opens filename:linenumber", cap().splitlines()[2].startswith("Xtwo"), cap())
     stop()
     print(f"\n{sum(CHECKS)}/{len(CHECKS)} checks passed")
     return 0 if all(CHECKS) else 1

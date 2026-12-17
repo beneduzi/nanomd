@@ -58,9 +58,10 @@ pub enum Action {
     DiscardBuffer, ToFiles, FirstFile, LastFile, ToPrevWord, ToNextWord, ToggleZero,
     ToggleNoHelp, ToggleConstShow, ToggleSoftWrap, ToggleLineNumbers, ToggleWhitespace,
     ToggleNoSyntax, ToggleSmartHome, ToggleAutoIndent, ToggleCutFromCursor, ToggleBreakLongLines,
-    ToggleTabsToSpaces, ToggleMouse, DosFormat, MacFormat, Append, Prepend, BackupToggle,
+    ToggleTabsToSpaces, ToggleMouse, DosFormat, Append, Prepend, BackupToggle,
     FlipConvert, FlipExecute, NewBuffer, PipeText, FlipPipe, CaseSens, Regexp, Backwards,
     FlipReplace, FlipGoto, Older, Newer, GotoDir, Insert, FindBracket,
+    Cycle, ScrollLeft, ScrollRight, TopRow, BottomRow,
     Preview, CycleImageMode, NoOp,
 }
 
@@ -119,6 +120,11 @@ impl Action {
             "scrollup" => ScrollUp,
             "scrolldown" => ScrollDown,
             "center" => Center,
+            "cycle" => Cycle,
+            "scrollleft" => ScrollLeft,
+            "scrollright" => ScrollRight,
+            "toprow" => TopRow,
+            "bottomrow" => BottomRow,
             "prevword" => WordLeft,
             "nextword" => WordRight,
             "home" => Home,
@@ -146,7 +152,6 @@ impl Action {
             "older" => Older,
             "newer" => Newer,
             "dosformat" => DosFormat,
-            "macformat" => MacFormat,
             "append" => Append,
             "prepend" => Prepend,
             "backup" => BackupToggle,
@@ -289,10 +294,30 @@ pub fn parse_key_spec(spec: &str) -> Option<String> {
         });
     }
     if let Some(rest) = s.strip_prefix("M-") {
-        let c = rest.chars().next()?;
         if rest.eq_ignore_ascii_case("Space") {
             return Some("M-Space".into());
         }
+        let low = rest.to_ascii_lowercase();
+        let named = match low.as_str() {
+            "left" => Some("Left"),
+            "right" => Some("Right"),
+            "up" => Some("Up"),
+            "down" => Some("Down"),
+            "ins" | "insert" => Some("Ins"),
+            "del" | "delete" => Some("Del"),
+            "home" => Some("Home"),
+            "end" => Some("End"),
+            "pgup" | "pageup" => Some("PgUp"),
+            "pgdn" | "pagedown" => Some("PgDn"),
+            "bsp" | "backspace" => Some("Bsp"),
+            "tab" => Some("Tab"),
+            "enter" | "return" => Some("Enter"),
+            _ => None,
+        };
+        if let Some(name) = named {
+            return Some(format!("M-{}", name));
+        }
+        let c = rest.chars().next()?;
         return Some(format!("M-{}", c.to_ascii_uppercase()));
     }
     if let Some(rest) = s.strip_prefix("Sh-") {
@@ -329,22 +354,42 @@ fn normalize_named(s: &str) -> String {
     }
 }
 
-/// The default nano 7.2 binding for a menu and chord.
+/// The default nano classic binding for a menu and chord.
 pub fn default_action(menu: Menu, chord: &str) -> Option<Action> {
+    default_action_ext(menu, chord, false)
+}
+
+/// The default binding for a menu and chord; `modern` selects
+/// `--modernbindings` / `set modernbindings`.
+pub fn default_action_ext(menu: Menu, chord: &str, modern: bool) -> Option<Action> {
     use Action::*;
     if menu != Menu::Main {
+        if modern {
+            // Modern bindings override a few keys in non-main menus.
+            match (menu, chord) {
+                (_, "^H") | (_, "^N") if menu != Menu::Help => return Some(Help),
+                (Menu::Help, "^H") | (Menu::Help, "^N") => return Some(Exit),
+                (_, "^Q") => return Some(Exit),
+                (_, "^D") => return Some(FindPrev),
+                (_, "^G") => return Some(FindNext),
+                (_, "^B") => return Some(WhereWas),
+                (_, "^F") => return Some(WhereIs),
+                _ => {}
+            }
+        }
         return match (menu, chord) {
-            (_, "^C") | (_, "Esc") | (_, "^G") => Some(Cancel),
+            (_, "^C") | (_, "Esc") | (_, "^G") if !modern => Some(Cancel),
+            (_, "^C") | (_, "Esc") if modern => Some(Cancel),
             (Menu::Help, "^X") | (Menu::Help, "F2") | (Menu::Help, "q") | (Menu::Help, "Q") => Some(Exit),
             (Menu::Help, "^Y") | (Menu::Help, "PgUp") | (Menu::Help, "F7") | (Menu::Help, "Bsp") => Some(PageUp),
             (Menu::Help, "^V") | (Menu::Help, "PgDn") | (Menu::Help, "F8") | (Menu::Help, "Space") => Some(PageDown),
-            (Menu::Help, "^P") | (Menu::Help, "Up") | (Menu::Help, "^B") => Some(Up),
-            (Menu::Help, "^N") | (Menu::Help, "Down") | (Menu::Help, "^F") => Some(Down),
-            (Menu::Help, "^W") | (Menu::Help, "F6") => Some(WhereIs),
-            (Menu::Help, "M-W") => Some(FindNext),
-            (Menu::Help, "M-Q") => Some(FindPrev),
+            (Menu::Help, "^P") | (Menu::Help, "Up") => Some(Up),
+            (Menu::Help, "^N") | (Menu::Help, "Down") => Some(Down),
+            (Menu::Help, "^W") | (Menu::Help, "^F") | (Menu::Help, "F6") => Some(WhereIs),
+            (Menu::Help, "M-W") | (Menu::Help, "M-F") => Some(FindNext),
+            (Menu::Help, "M-Q") | (Menu::Help, "M-B") => Some(FindPrev),
             (Menu::Help, "^L") => Some(Refresh),
-            (Menu::Help, "^Q") => Some(WhereWas),
+            (Menu::Help, "^Q") | (Menu::Help, "^B") => Some(WhereWas),
             (Menu::Help, "M-\\") | (Menu::Help, "^Home") => Some(FirstLine),
             (Menu::Help, "M-/") | (Menu::Help, "^End") => Some(LastLine),
             (Menu::Browser, "^T") => Some(Exit),
@@ -352,16 +397,16 @@ pub fn default_action(menu: Menu, chord: &str) -> Option<Action> {
             (Menu::Browser, "^V") | (Menu::Browser, "PgDn") | (Menu::Browser, "F8") | (Menu::Browser, "Space") => Some(PageDown),
             (Menu::Browser, "^P") | (Menu::Browser, "Up") => Some(Up),
             (Menu::Browser, "^N") | (Menu::Browser, "Down") => Some(Down),
-            (Menu::Browser, "^B") | (Menu::Browser, "Left") => Some(Left),
-            (Menu::Browser, "^F") | (Menu::Browser, "Right") => Some(Right),
+            (Menu::Browser, "Left") => Some(Left),
+            (Menu::Browser, "Right") => Some(Right),
             (Menu::Browser, "M-\\") | (Menu::Browser, "Home") => Some(FirstFile),
             (Menu::Browser, "M-/") | (Menu::Browser, "End") => Some(LastFile),
             (Menu::Browser, "/") | (Menu::Browser, "^_") | (Menu::Browser, "M-G") => Some(GotoDir),
             (Menu::Browser, "^L") | (Menu::Browser, "^R") => Some(Refresh),
-            (Menu::Browser, "^W") | (Menu::Browser, "F6") => Some(WhereIs),
-            (Menu::Browser, "^Q") => Some(WhereWas),
-            (Menu::Browser, "M-W") => Some(FindNext),
-            (Menu::Browser, "M-Q") => Some(FindPrev),
+            (Menu::Browser, "^W") | (Menu::Browser, "^F") | (Menu::Browser, "F6") => Some(WhereIs),
+            (Menu::Browser, "^Q") | (Menu::Browser, "^B") => Some(WhereWas),
+            (Menu::Browser, "M-W") | (Menu::Browser, "M-F") => Some(FindNext),
+            (Menu::Browser, "M-Q") | (Menu::Browser, "M-B") => Some(FindPrev),
             (Menu::Browser, "M-7") | (Menu::Browser, "^Up") => Some(PrevBlock),
             (Menu::Browser, "M-8") | (Menu::Browser, "^Down") => Some(NextBlock),
             (Menu::Whereis | Menu::Replace, "M-C") => Some(CaseSens),
@@ -375,7 +420,6 @@ pub fn default_action(menu: Menu, chord: &str) -> Option<Action> {
             (Menu::Whereis | Menu::GotoLine, "^V") => Some(LastLine),
             (Menu::WriteFile | Menu::InsertFile, "^T") => Some(ToFiles),
             (Menu::WriteFile, "M-D") => Some(DosFormat),
-            (Menu::WriteFile, "M-M") => Some(MacFormat),
             (Menu::WriteFile, "M-A") => Some(Append),
             (Menu::WriteFile, "M-P") => Some(Prepend),
             (Menu::WriteFile, "M-B") => Some(BackupToggle),
@@ -388,6 +432,32 @@ pub fn default_action(menu: Menu, chord: &str) -> Option<Action> {
             _ => None,
         };
     }
+    if modern {
+        match chord {
+            "^H" | "F1" => return Some(Help),
+            "^Q" | "F2" => return Some(Exit),
+            "^S" => return Some(SaveFile),
+            "^W" => return Some(WriteOut),
+            "^O" => return Some(ReadFile),
+            "^B" => return Some(WhereWas),
+            "^F" => return Some(WhereIs),
+            "^D" => return Some(FindPrev),
+            "^G" => return Some(FindNext),
+            "^R" => return Some(Replace),
+            "^T" => return Some(GoToLine),
+            "^P" => return Some(CursorPos),
+            "^Z" => return Some(Undo),
+            "^Y" => return Some(Redo),
+            "^A" => return Some(Mark),
+            "^E" => return Some(Execute),
+            "^X" => return Some(Cut),
+            "^C" => return Some(Copy),
+            "^V" => return Some(Paste),
+            // These classic bindings are intentionally absent in modern mode.
+            "^N" => return None,
+            _ => {}
+        }
+    }
     Some(match chord {
         "M-1" => Preview,
         "M-2" => CycleImageMode,
@@ -395,26 +465,28 @@ pub fn default_action(menu: Menu, chord: &str) -> Option<Action> {
         "^H" | "Bsp" | "Sh-Del" => Backspace,
         "^D" | "Del" => Delete,
         "^I" | "Tab" => Tab,
-        "^G" | "F1" => Help,
-        "^X" | "F2" => Exit,
-        "^S" => SaveFile,
-        "^O" | "F3" => WriteOut,
-        "^R" | "Ins" | "F5" => ReadFile,
-        "^Q" => WhereWas,
-        "^W" | "F6" => WhereIs,
+        "^G" | "F1" if !modern => Help,
+        "^X" | "F2" if !modern => Exit,
+        "^S" if !modern => SaveFile,
+        "^O" | "F3" if !modern => WriteOut,
+        "^R" | "Ins" | "F5" if !modern => ReadFile,
+        "^B" if !modern => WhereWas,
+        "^F" if !modern => WhereIs,
+        "^Q" if !modern => WhereWas,
+        "^W" | "F6" if !modern => WhereIs,
         "^\\" | "M-R" => Replace,
         "^K" | "F9" => Cut,
         "^U" | "F10" => Paste,
-        "^T" => Execute,
+        "^T" if !modern => Execute,
         "^J" | "F4" => Justify,
-        "^C" | "F11" => CursorPos,
+        "^C" | "F11" if !modern => CursorPos,
         "^_" | "M-G" => GoToLine,
-        "^Y" | "PgUp" | "F7" => PageUp,
-        "^V" | "PgDn" | "F8" => PageDown,
+        "^Y" | "PgUp" | "F7" if !modern => PageUp,
+        "^V" | "PgDn" | "F8" if !modern => PageDown,
         "M-\\" | "^Home" => FirstLine,
         "M-/" | "^End" => LastLine,
-        "M-W" => FindNext,
-        "M-Q" => FindPrev,
+        "M-F" | "M-W" => FindNext,
+        "M-B" | "M-Q" => FindPrev,
         "M-]" | "M-A" | "^6" | "^^" => Mark,
         "M-6" | "M-^" => Copy,
         "M-}" => Indent,
@@ -426,17 +498,20 @@ pub fn default_action(menu: Menu, chord: &str) -> Option<Action> {
         "M-Bsp" | "Sh-^Del" => ChopWordLeft,
         "^Del" => ChopWordRight,
         "M-Del" => Zap,
-        "M-Ins" => Anchor,
+        "M-Ins" | "M-\"" => Anchor,
+        "M-'" => NextAnchor,
         "M-PgUp" => PrevAnchor,
         "M-PgDn" => NextAnchor,
         "^]" => Complete,
         "M-3" => Comment,
-        "^B" | "Left" => Left,
-        "^F" | "Right" => Right,
-        "^A" | "Home" => Home,
-        "^E" | "End" => End,
-        "^P" | "Up" => Up,
-        "^N" | "Down" => Down,
+        "Left" => Left,
+        "Right" => Right,
+        "^A" | "Home" if !modern => Home,
+        "^E" | "End" if !modern => End,
+        "^P" | "Up" if !modern => Up,
+        "^N" | "Down" if !modern => Down,
+        "Up" => Up,
+        "Down" => Down,
         "^Left" | "M-Space" => WordLeft,
         "^Right" | "^Space" => WordRight,
         "^Up" | "M-7" => PrevBlock,
@@ -445,13 +520,18 @@ pub fn default_action(menu: Menu, chord: &str) -> Option<Action> {
         "M-0" | "M-)" => ParaEnd,
         "M-Up" | "M--" | "M-_" => ScrollUp,
         "M-Down" | "M-+" | "M-=" => ScrollDown,
-        "M-," | "M-<" | "M-Left" => PrevBuffer,
-        "M-." | "M->" | "M-Right" => NextBuffer,
+        "M-Home" => TopRow,
+        "M-End" => BottomRow,
+        "M-%" => Cycle,
+        "^L" if !modern => Center,
+        "M-<" => ScrollLeft,
+        "M->" => ScrollRight,
+        "M-," | "M-Left" => PrevBuffer,
+        "M-." | "M-Right" => NextBuffer,
         "M-V" => Verbatim,
         "M-T" => CutTillEof,
         "M-D" => WordCount,
         "M-J" => FullJustify,
-        "^L" => Center,
         "M-Z" => ToggleZero,
         "M-X" => ToggleNoHelp,
         "M-C" => ToggleConstShow,
@@ -465,22 +545,36 @@ pub fn default_action(menu: Menu, chord: &str) -> Option<Action> {
         "M-L" => ToggleBreakLongLines,
         "M-O" => ToggleTabsToSpaces,
         "M-M" => ToggleMouse,
-        "M-F" => Formatter,
-        "M-B" => Linter,
         "F12" => Spell,
         _ => return None,
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BoundBinding {
+    Action(Action),
+    Text(String),
 }
 
 /// Key map with rc-file overrides (`bind`/`unbind`).
 #[derive(Debug, Clone, Default)]
 pub struct KeyMaps {
     overrides: HashMap<(Menu, String), Option<Action>>,
+    strings: HashMap<(Menu, String), String>,
+    modern: bool,
 }
 
 impl KeyMaps {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_modern(&mut self, modern: bool) {
+        self.modern = modern;
+    }
+
+    pub fn is_modern(&self) -> bool {
+        self.modern
     }
 
     pub fn apply_bindings(&mut self, bindings: &[BindingDef]) -> Vec<String> {
@@ -495,11 +589,36 @@ impl KeyMaps {
                 continue;
             };
             if b.unbind {
-                self.overrides.insert((menu, key), None);
+                self.overrides.insert((menu, key.clone()), None);
+                self.strings.remove(&(menu, key));
+            } else if b.quoted || b.func.contains('{') || b.func.contains('}') {
+                let mut bad = None;
+                let raw = b.func.as_str();
+                let mut chars = raw.char_indices().peekable();
+                while let Some((i, c)) = chars.next() {
+                    if c == '{' {
+                        if matches!(raw[i..].chars().nth(1), Some('{')) { chars.next(); continue; }
+                        if let Some(end) = raw[i + 1..].find('}') {
+                            let name = &raw[i + 1..i + 1 + end];
+                            if Action::from_func_name(name.trim()).is_none() {
+                                bad = Some(name.to_string());
+                                break;
+                            }
+                            for _ in 0..end + 1 { chars.next(); }
+                        }
+                    }
+                }
+                if let Some(name) = bad {
+                    warnings.push(format!("Unknown function: {}", name));
+                } else {
+                    self.overrides.remove(&(menu, key.clone()));
+                    self.strings.insert((menu, key), b.func.clone());
+                }
             } else {
-                let func = b.func.trim().trim_start_matches('{').trim_end_matches('}');
+                let func = b.func.trim();
                 match Action::from_func_name(func) {
                     Some(act) => {
+                        self.strings.remove(&(menu, key.clone()));
                         self.overrides.insert((menu, key), Some(act));
                     }
                     None => warnings.push(format!("Unknown function: {}", b.func)),
@@ -519,12 +638,31 @@ impl KeyMaps {
                 return *ov;
             }
         }
-        default_action(menu, chord)
+        default_action_ext(menu, chord, self.modern)
     }
 
     pub fn action(&self, menu: Menu, ev: &KeyEvent) -> Option<Action> {
         let chord = chord_of(ev)?;
         self.action_for_chord(menu, &chord)
+    }
+
+    pub fn resolve(&self, menu: Menu, ev: &KeyEvent) -> Option<BoundBinding> {
+        let chord = chord_of(ev)?;
+        if let Some(ov) = self.overrides.get(&(menu, chord.clone())) {
+            return ov.map(BoundBinding::Action);
+        }
+        if let Some(text) = self.strings.get(&(menu, chord.clone())) {
+            return Some(BoundBinding::Text(text.clone()));
+        }
+        if menu != Menu::All {
+            if let Some(ov) = self.overrides.get(&(Menu::All, chord.clone())) {
+                return ov.map(BoundBinding::Action);
+            }
+            if let Some(text) = self.strings.get(&(Menu::All, chord.clone())) {
+                return Some(BoundBinding::Text(text.clone()));
+            }
+        }
+        default_action_ext(menu, &chord, self.modern).map(BoundBinding::Action)
     }
 
     pub fn has_override(&self, menu: Menu, ev: &KeyEvent) -> bool {
@@ -583,8 +721,8 @@ mod tests {
             ("^R", Action::ReadFile), ("^S", Action::SaveFile), ("^W", Action::WhereIs),
             ("^Q", Action::WhereWas), ("^\\", Action::Replace), ("^K", Action::Cut),
             ("^U", Action::Paste), ("^T", Action::Execute), ("^J", Action::Justify),
-            ("^C", Action::CursorPos), ("^_", Action::GoToLine), ("^B", Action::Left),
-            ("^F", Action::Right), ("^A", Action::Home), ("^E", Action::End),
+            ("^C", Action::CursorPos), ("^_", Action::GoToLine), ("^B", Action::WhereWas),
+            ("^F", Action::WhereIs), ("^A", Action::Home), ("^E", Action::End),
             ("^P", Action::Up), ("^N", Action::Down), ("^Y", Action::PageUp),
             ("^V", Action::PageDown), ("^L", Action::Center),
         ] {
@@ -603,7 +741,10 @@ mod tests {
             ("M-3", Action::Comment), ("M-]", Action::Mark), ("M-T", Action::CutTillEof),
             ("M-J", Action::FullJustify), ("M-D", Action::WordCount), ("M-V", Action::Verbatim),
             ("M-\\", Action::FirstLine), ("M-/", Action::LastLine), ("M-W", Action::FindNext),
-            ("M-Q", Action::FindPrev), ("M-S", Action::ToggleSoftWrap), ("M-N", Action::ToggleLineNumbers),
+            ("M-F", Action::FindNext), ("M-Q", Action::FindPrev), ("M-B", Action::FindPrev),
+            ("M-<", Action::ScrollLeft), ("M->", Action::ScrollRight), ("M-%", Action::Cycle),
+            ("M-\"", Action::Anchor), ("M-'", Action::NextAnchor),
+            ("M-S", Action::ToggleSoftWrap), ("M-N", Action::ToggleLineNumbers),
             ("M-P", Action::ToggleWhitespace), ("M-Y", Action::ToggleNoSyntax), ("M-C", Action::ToggleConstShow),
             ("M-X", Action::ToggleNoHelp), ("M-Z", Action::ToggleZero), ("M-I", Action::ToggleAutoIndent),
             ("M-K", Action::ToggleCutFromCursor), ("M-L", Action::ToggleBreakLongLines),
@@ -627,9 +768,9 @@ mod tests {
     fn bind_unbind_overrides() {
         let mut km = KeyMaps::new();
         let binds = vec![
-            BindingDef { key: "^L".into(), func: "refresh".into(), menu: "main".into(), unbind: false },
-            BindingDef { key: "M-J".into(), func: String::new(), menu: "main".into(), unbind: true },
-            BindingDef { key: "^V".into(), func: "paste".into(), menu: "all".into(), unbind: false },
+            BindingDef { key: "^L".into(), func: "refresh".into(), menu: "main".into(), unbind: false, quoted: false },
+            BindingDef { key: "M-J".into(), func: String::new(), menu: "main".into(), unbind: true, quoted: false },
+            BindingDef { key: "^V".into(), func: "paste".into(), menu: "all".into(), unbind: false, quoted: false },
         ];
         assert!(km.apply_bindings(&binds).is_empty());
         assert_eq!(km.action_for_chord(Menu::Main, "^L"), Some(Action::Refresh));
@@ -641,7 +782,7 @@ mod tests {
     #[test]
     fn unknown_bindings_warn() {
         let mut km = KeyMaps::new();
-        let w = km.apply_bindings(&[BindingDef { key: "^L".into(), func: "wat".into(), menu: "main".into(), unbind: false }]);
+        let w = km.apply_bindings(&[BindingDef { key: "^L".into(), func: "wat".into(), menu: "main".into(), unbind: false, quoted: false }]);
         assert_eq!(w.len(), 1);
     }
 
@@ -650,5 +791,23 @@ mod tests {
         assert_eq!(Action::from_func_name("cutrestoffile"), Some(Action::CutTillEof));
         assert_eq!(Action::from_func_name("prevword"), Some(Action::WordLeft));
         assert_eq!(Action::from_func_name("notafunction"), None);
+    }
+
+    #[test]
+    fn modern_bindings() {
+        let m = Menu::Main;
+        for (spec, action) in [
+            ("^Q", Action::Exit), ("^X", Action::Cut), ("^C", Action::Copy),
+            ("^V", Action::Paste), ("^Z", Action::Undo), ("^Y", Action::Redo),
+            ("^O", Action::ReadFile), ("^W", Action::WriteOut), ("^R", Action::Replace),
+            ("^G", Action::FindNext), ("^D", Action::FindPrev), ("^A", Action::Mark),
+            ("^T", Action::GoToLine), ("^P", Action::CursorPos), ("^E", Action::Execute),
+            ("^F", Action::WhereIs), ("^B", Action::WhereWas), ("^S", Action::SaveFile),
+            ("^H", Action::Help),
+        ] {
+            assert_eq!(default_action_ext(m, spec, true), Some(action), "{}", spec);
+        }
+        assert_eq!(default_action_ext(m, "^N", true), None);
+        assert_eq!(default_action_ext(m, "M-F", true), Some(Action::FindNext));
     }
 }

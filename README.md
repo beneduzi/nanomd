@@ -1,6 +1,6 @@
 # nanomd
 
-A single-binary, pixel-faithful remake of **GNU nano 7.2** in Rust, with three
+A single-binary, pixel-faithful remake of **GNU nano 9.4** in Rust, with three
 capabilities nano does not have: **rendered GitHub Markdown**, **Mermaid
 diagram rendering**, and **terminal picture display** — including **KaTeX**
 math typesetting. The repository also ships the optional **Tauri GUI**
@@ -14,7 +14,7 @@ meaning. The three extras are bound to keys nano leaves unused (`M-1`, `M-2`),
 so day-to-day editing is indistinguishable from nano.
 
 ```text
-  GNU nano 7.2                             docs/demo.md                              Preview
+  GNU nano 9.4                             docs/demo.md                              Preview
 nanomd Preview
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 This is bold, italic, gone and inline code with a link (https://example.com).
@@ -46,11 +46,14 @@ Inline math x² + a/b works.
 
 ## Feature overview
 
-### GNU nano 7.2 parity
+### GNU nano 9.4 parity
 
-* Exact CLI option table (`-A` … `-0`, long options, combined flags,
-  `+LINE[,COL]`, `+[cCrR]/string`, `+?string`, `-` stdin, `--`), with the same
-  `--help` and `--version` output.
+* Exact CLI option table (`-A` … `-0`, `-z`/`--listsyntaxes`,
+  `-@`/`--colonparsing`, `-1`/`--solosidescroll`, `-/`/`--modernbindings`,
+  `--newbuffer`, hidden `--whitespace`, long options, combined flags,
+  `+LINE[,COL]`, `+[cCrR]/string`, `+?string`, `filename:line` with
+  `--colonparsing`, `-` stdin, `--`), with the same `--help` and `--version`
+  output.
 * Nano screen chrome: title bar (branding or `[i/n]` ranking, centered path,
   `Modified`/`View`/`Restricted`/state flags), edit window, centered status /
   error messages, reverse-video prompt bar, two context-sensitive help lines,
@@ -60,7 +63,10 @@ Inline math x² + a/b works.
 * `nanorc` reader: `set`/`unset`, `include` globs, `syntax`, `header`, `magic`,
   `comment`, `tabgives`, `linter`, `formatter`, `color`, `icolor`
   (`start=`/`end=` multiline rules, attributes, 16/256 colours and `#RGB`),
-  `extendsyntax`, `bind`, `unbind`. Load order matches nano:
+  `extendsyntax`, `bind`, `unbind`, including quoted string binds with
+  `{function}` commands, `set modernbindings` ordering checks and new options
+  (`colonparsing`, `solosidescroll`, `newbuffer`, `whitespacedisplay`,
+  `arrowcolor`). Load order matches nano:
   defaults → `/etc/nanorc` → `~/.nanorc` / XDG config → CLI overrides; `-f`
   reads only one rcfile; `-I` ignores them all.
 * Editing model: UTF-8 aware cursor, magic trailing line, auto-indent,
@@ -70,22 +76,31 @@ Inline math x² + a/b works.
   unindent, verbatim Unicode/control input, line/word/character count,
   paragraph/full justification (quoting regex, brackets/punctuation, book
   style, trim blanks), bracket matching, smart home, all nano cursor motions.
-* Commands & prompts: Help, Write Out (DOS/Mac/append/prepend/backup, Save As
-  confirmation, file browser), Save, Read File (insert/new buffer/no
-  conversion/execute-command toggle), Search (`^W`/`^Q`, case, regex, backwards,
-  history), Replace (confirmation Y/N/A, backwards, regex, history), Go To
-  Line / Go To Text, Execute (insert output, pipe marked region/whole buffer,
-  new buffer), spell check, linter, formatter, file browser (grid listing,
-  file metadata, directory navigation, Go To Directory, completion, type-ahead)
-  and multi-buffer switching/closing.
-* Subsystems: history log (`~/.nano/*_history`), position log
-  (`~/.nano/filepos_history`), backups and numbered backup directories,
-  permissions-preserving atomic writes, Vim-style lock files, operating
-  directory confinement, restricted mode, view mode, mouse click / scroll /
-  double-click mark, bracketed paste, suspend (`^T^Z`).
-* Every nano 7.2 default shortcut is mapped (table below), and nanorc
-  `bind`/`unbind` can remap them, including the new `preview` and
-  `cycleimagemode` functions.
+* Commands & prompts: Help, Write Out (DOS/append/prepend/backup/discard
+  buffer, Save As confirmation, file browser), Save, Read File (insert/new
+  buffer/no conversion/execute-command toggle), Search (`^F`/`^W` forward,
+  `^B`/`^Q` backward, case, regex, backwards, history), Replace (confirmation
+  Y/N/A with Ctrl variants, backwards, regex, history), Go To Line / Go To Text
+  (interchangeable with `^T`, `++N`/`--N` relative jumps, `^W`/`^O` paragraph
+  jumps, `^Y`/`^V` first/last line), Execute (insert output, `|` pipe marked
+  region/whole buffer, `||` terminal output/OSC 52 clipboard, new buffer,
+  `^X` flip to Read File), spell check, linter menu with `PgUp`/`PgDn`
+  message cycling, formatter, file browser (grid listing, file metadata,
+  directory navigation, Go To Directory, completion, type-ahead) and
+  multi-buffer switching/closing.  `^O^Q` and `^X^Q` exit with status 2 like
+  nano.
+* Subsystems: history log and position/anchor log (legacy `~/.nano/` when it
+  exists, otherwise `$XDG_DATA_HOME/nano` or `~/.local/share/nano`), backups
+  with preserved timestamps and numbered backup directories, permissions-
+  preserving atomic writes, Vim-style lock files, operating-directory
+  confinement, restricted mode, view mode, mouse click / scroll / scrollbar
+  click / double-click mark, bracketed paste, suspend (`^T^Z`), BOM feedback.
+* Every nano 9.4 default shortcut is mapped (table below), including
+  `--modernbindings` / `set modernbindings`, unified horizontal panning by
+  default with `--solosidescroll`, `M-<`/`M->` viewport scrolling,
+  `M-Home`/`M-End` row jumps, `M-%` cycle, `M-"`/`M-'` anchors, and
+  rebindable `M-Left/Right/Up/Down`, `M-Ins`, `M-Del`.  `bind`/`unbind` can
+  remap them, including the new `preview` and `cycleimagemode` functions.
 
 ### The three additions
 
@@ -150,7 +165,7 @@ Inline math x² + a/b works.
 
 Requirements: Rust 1.92+ (edition 2021, developed on 1.97), a C toolchain for
 the image/SVG crates, and a moderately capable terminal. `tmux`, `python3` and
-GNU nano 7.2 are only needed for the optional parity test suite.
+GNU nano 9.4 are only needed for the optional parity test suite.
 
 ```sh
 cargo build --release        # TUI/core only (default workspace member)
@@ -209,19 +224,21 @@ MIT-licensed (`gui/LICENSE`); the TUI/core is GPL-3.0-or-later (see License).
 ## Default shortcuts
 
 Control keys are written `^X`, Meta/Alt keys `M-X`. Every binding below is
-nano 7.2's default and can be changed in `.nanorc`.
+nano 9.4's classic default and can be changed in `.nanorc`; `--modernbindings`
+(or `set modernbindings` in `.nanorc`) switches to the modern key map.
 
 | Key | Action | Key | Action |
 |---|---|---|---|
 | `^G` `F1` | Help | `^X` `F2` | Close buffer / exit |
 | `^O` `F3` | Write Out | `^R` `Ins` `F5` | Read File |
-| `^W` `F6` | Where Is (search) | `^Q` | Where Was (backward search) |
+| `^F` `^W` `F6` | Search forward | `^B` `^Q` | Search backward |
 | `^\` `M-R` | Replace | `^K` `F9` | Cut line / region |
 | `^U` `F10` | Paste | `^T` | Execute |
 | `^J` `F4` | Justify paragraph | `M-J` | Justify whole file |
 | `^C` `F11` | Cursor location | `^/` `M-G` | Go To Line / column |
 | `^S` | Save without prompting | `^L` | Center line |
-| `^B` `Left` | Back one character | `^F` `Right` | Forward one character |
+| `M-F` `M-W` | Find next | `M-B` `M-Q` | Find previous |
+| `Left` | Back one character | `Right` | Forward one character |
 | `^A` `Home` | Beginning of line / smart home | `^E` `End` | End of line |
 | `^P` `Up` | Previous line | `^N` `Down` | Next line |
 | `^Left` `M-Space` | Previous word | `^Right` `^Space` | Next word |
@@ -229,20 +246,20 @@ nano 7.2's default and can be changed in `.nanorc`.
 | `M-9` `M-(` | Beginning of paragraph | `M-0` `M-)` | End of paragraph |
 | `^Y` `PgUp` `F7` | Previous page | `^V` `PgDn` `F8` | Next page |
 | `M-\` `^Home` | First line | `M-/` `^End` | Last line |
-| `M-/` (prompt) | Last line / recall | `M-W` | Find next |
-| `M-Q` | Find previous | `^6` `M-A` `^^` | Set / unset mark |
-| `M-6` `M-^` | Copy line / region | `M-}` / `Tab` | Indent |
-| `M-{` `Sh-Tab` | Unindent | `M-3` | Comment / uncomment |
-| `M-U` | Undo | `M-E` | Redo |
-| `M-Bsp` | Chop word left | `^Del` | Chop word right |
-| `M-Del` | Zap line / region | `M-T` | Cut from cursor to EOF |
-| `M-:` | Record macro | `M-;` | Run macro |
-| `M-Ins` | Place / remove anchor | `M-PgUp` `M-PgDn` | Previous / next anchor |
+| `M-Home` | First row of viewport | `M-End` | Last row of viewport |
+| `M-<` / `M->` | Scroll viewport left / right | `M-%` | Cycle center / top / bottom |
+| `^6` `M-A` `^^` | Set / unset mark | `M-6` `M-^` | Copy line / region |
+| `M-}` / `Tab` | Indent | `M-{` `Sh-Tab` | Unindent |
+| `M-3` | Comment / uncomment | `M-U` | Undo |
+| `M-E` | Redo | `M-Bsp` | Chop word left |
+| `^Del` | Chop word right | `M-Del` | Zap line / region |
+| `M-T` | Cut from cursor to EOF | `M-:` | Record macro |
+| `M-;` | Run macro | `M-"` `M-Ins` | Place / remove anchor |
+| `M-'` `M-PgDn` | Next anchor | `M-PgUp` | Previous anchor |
 | `^]` | Complete current word | `M-V` | Verbatim Unicode/control input |
 | `^Z` | (hint to suspend with `^T^Z`) | `F12` | Spell check |
-| `M-D` | Count lines, words, characters | `M-B` | Linter |
-| `M-F` | Formatter | `M-,` `M-<` `M-Left` | Previous buffer |
-| `M-.` `M->` `M-Right` | Next buffer | `M-Up` `M--` `M-_` | Scroll view up |
+| `M-D` | Count lines, words, characters | `M-,` `M-Left` | Previous buffer |
+| `M-.` `M-Right` | Next buffer | `M-Up` `M--` `M-_` | Scroll view up |
 | `M-Down` `M-+` `M-=` | Scroll view down | `M-]` | Matching bracket |
 | `M-C` | Toggle cursor position display | `M-I` | Toggle auto-indent |
 | `M-K` | Toggle cut-to-end | `M-L` | Toggle hard wrapping |
@@ -253,17 +270,27 @@ nano 7.2's default and can be changed in `.nanorc`.
 | `M-H` | Toggle smart home | **`M-1`** | **Toggle Markdown preview** |
 | **`M-2`** | **Cycle image mode** | | |
 
-Prompt keys follow nano: `^C`/`Esc` cancel (`[ Cancelled ]`), `^G` help,
-`^P`/`^N` or Up/Down recall history, `^R` flips search/replace (or toggles
-replace in a search prompt), `^T` flips Go To Line ↔ Go To Text, `M-C` case
-sensitivity, `M-R` regular expressions, `M-B` backwards; Write Out adds `M-D`
-DOS, `M-M` Mac, `M-A` append, `M-P` prepend, `M-B` backup, `^T` browse; Read
-File adds `M-F` new buffer, `M-N` no conversion, `^X` execute command, `^T`
-browse; Execute adds `M-F` new buffer, `M-\` pipe text, `^S`/`^T` spell, `^J`
-full justify, `^V` cut till end, `^Y` linter, `^O` formatter, `^Z` suspend.
-Search-and-replace confirmation uses `Y` (replace), `N` (skip), `A` (replace
-all), `^C` (cancel), exactly like nano. Save As asks
-`Save file under DIFFERENT NAME?` (`Y`/`N`/`^C`).
+Modern bindings (`-/`, `--modernbindings`, `set modernbindings`):
+`^H` Help, `^Q` Exit, `^X` Cut, `^C` Copy, `^V` Paste, `^Z` Undo, `^Y` Redo,
+`^O` Read File, `^W` Write Out, `^R` Replace, `^G` Find next, `^D` Find
+previous, `^A` Mark, `^T` Go To Line, `^P` Location, `^E` Execute, `^F`/`^B`
+search forward/backward, `^S` Save.
+
+Prompt keys follow nano: `^C`/`Esc` cancel (`[ Cancelled ]`), `^G` help
+(`^H` in modern mode), `^P`/`^N` or Up/Down recall history, `^R` flips
+search/replace (or toggles replace in a search prompt), `^T` switches between
+Search and Go To Line keeping the typed text, `M-C` case sensitivity, `M-R`
+regular expressions, `M-B` backwards; Write Out adds `M-D` DOS, `M-A` append,
+`M-P` prepend, `M-B` backup, `^Q` discard buffer, `^T` browse; Read File adds
+`M-F` new buffer, `M-N` no conversion, `^X` execute command, `^T` browse;
+Execute adds `M-F` new buffer, `M-\` pipe text, `^X` flip to Read File,
+`^S`/`^T` spell, `^J` full justify, `^V` cut till end, `^Y` linter, `^O`
+formatter, `^Z` suspend.
+Search-and-replace confirmation uses `Y`/`^Y` (replace), `N`/`^N` (skip),
+`A`/`^A` (replace all), `^C` (cancel), exactly like nano. Save prompts accept
+`Y`/`^Y`/`N`/`^N`, and `^Q`/`^X` discard with exit status 2. Save As asks
+`Save file under DIFFERENT NAME?` (`Y`/`N`/`^C`). Linter mode cycles messages
+with `PgUp`/`^Y` and `PgDn`/`^V`; `^C`/`Enter`/`^X` closes it.
 
 `bind`/`unbind` accept nano function names, e.g.:
 
@@ -281,10 +308,10 @@ bind M-2 cycleimagemode main
 `nanomd` loads `/etc/nanorc`, then the first existing user file among
 `~/.nanorc`, `$XDG_CONFIG_HOME/nano/nanorc`, `~/.config/nano/nanorc`; `-f FILE`
 uses only that file and `-I` ignores all of them. CLI flags override rc
-settings. All nano 7.2 `set`/`unset` options are recognised, including colour
+settings. All nano 9.4 `set`/`unset` options are recognised, including colour
 options (`titlecolor`, `statuscolor`, `errorcolor`, `promptcolor`, `keycolor`,
 `functioncolor`, `numbercolor`, `stripecolor`, `scrollercolor`,
-`selectedcolor`, `spotlightcolor`, `minicolor`, `statuscolor`). Existing
+`selectedcolor`, `spotlightcolor`, `minicolor`, `statuscolor`, `arrowcolor`). Existing
 `/usr/share/nano/*.nanorc` syntax files parse and highlight (including multiline
 `start=`/`end=` strings, bright/light/italic/bold attributes, 256-colour names
 and `#RGB`).
@@ -294,36 +321,48 @@ and `#RGB`).
 All checks are reproducible:
 
 ```sh
-cargo test --lib                  # 119 TUI/core unit tests
+cargo test --lib                  # 120 TUI/core unit tests
 cargo test -p nanomd-gui          # 7 GUI backend tests (Tauri crate)
 cd gui && cargo tauri build --debug --no-bundle   # GUI compile/link check
 ./tests/run_all.sh                # unit tests + build + tmux suites
-python3 tests/parity_tmux.py      # compares screens with real nano 7.2
+python3 tests/parity_tmux.py      # compares screens with GNU nano 9.4
 python3 tests/preview_tmux.py     # rendered Markdown/Mermaid/KaTeX/image UI
-python3 tests/feature_tmux.py     # history/position, nanorc, spell/linter/formatter, pipe, backup/append
+python3 tests/feature_tmux.py     # history/position, nanorc, spell/linter/formatter, pipe, backup/append, modern bindings, exit codes
 ```
 
 * **Unit tests** cover option parsing, nanorc parsing (including real
   `/usr/share/nano` files), syntax highlighting and POSIX regex translation,
   the full document editing model, Markdown/GFM rendering, MathML layout,
   Mermaid, image scaling/protocol emitters, screen buffer, and keymaps.
-* **PTY parity suite** (80 scenarios) launches GNU nano 7.2 (installed at `/usr/bin/nano`)
-  and `nanomd` in tmux with identical files and key sequences, then compares
-  the complete 80×24/100×32 screens. It covers insertion, deletion, joins,
+* **PTY parity suite** (122 scenarios) launches GNU nano 9.4 and `nanomd` in
+  tmux with identical files and key sequences, then compares the complete
+  80×24 / 60×24 / 25×10 screens. It covers insertion, deletion, joins,
   cut/copy/paste, undo/redo, tabs, word motions, search/wrap/regex/flags,
   Go To Line/Text, replace Y/N/A/cancel/no-match, exit/save prompts, Write Out
   toggles and Save As, Read File toggles, Execute toggles, prompt cancel,
   toggles, soft wrap, line numbers, multi-buffer, execute/read/save, anchors,
   macros, verbatim, completion, bracket jumping, justification, browser
-  navigation/selection, and CLI options (`-c -l -0 -x -A -i -E -k -v -j -S -a
-  -b -M -T -r -J +line +search --minibar`).
+  navigation/selection, CLI options (`-c -l -0 -x -A -i -E -k -v -j -S -a -b
+  -M -T -r -J -@ -1 -/ -z --newbuffer --whitespace +line +search --minibar`),
+  and 9.4 behaviour: horizontal panning/continuation markers, solo
+  sidescroll, minibar clipping, BOM feedback, relative Go To Line, search/goto
+  flip, anchors, cycle/center, macro cancel, execute `||`, linter-independent
+  options, colon parsing and modern bindings.
+  The suite needs a GNU nano 9.4+ reference binary: install it as `nano9.4`
+  on `PATH` (or set `NANOMD_PARITY_NANO="/path/to/nano-9.4 --ignorercfiles"`).
+  For example:
+  `curl -O https://www.nano-editor.org/dist/v9/nano-9.4.tar.xz && tar xf
+  nano-9.4.tar.xz && cd nano-9.4 && ./configure --disable-libmagic &&
+  make && install -m755 src/nano ~/.local/bin/nano9.4`
 * **Preview suite** (19 checks) drives the rendered Markdown screen and checks headings,
   tables, lists/tasks, URLs, inline math superscripts, display fractions,
   Mermaid text diagrams, true-colour image blocks, image-mode cycling and
   returning to editing.
-* **Feature suite** (17 checks) checks history/position persistence, nanorc bind/unbind,
-  syntax comments, spell/linter/formatter hooks, shell execution and region
-  piping, backups and append writes.
+* **Feature suite** (29 checks) checks history/position and anchor persistence,
+  nanorc bind/unbind and string binds, modern bindings, syntax comments,
+  spell/linter/formatter hooks (including linter message cycling), shell
+  execution and region piping, backups with timestamps, append writes,
+  `--listsyntaxes`, `--colonparsing`, and exit status 2 on `^O^Q`/`^X^Q`.
 
 ## Project layout
 
@@ -342,10 +381,10 @@ The repository is a Cargo workspace with two packages:
 
 ## Compatibility notes
 
-`nanomd` aims for behavioural and visual parity with the Ubuntu/Debian build
-of GNU nano 7.2 (`--disable-libmagic --enable-utf8`), including its messages,
-prompt labels, title centring, soft-wrap and hard-wrap behaviour. Known
-deliberate differences and limits:
+`nanomd` aims for behavioural and visual parity with a GNU nano 9.4 build
+configured `--disable-libmagic --enable-utf8`, including its messages, prompt
+labels, title centring, horizontal panning, soft-wrap and hard-wrap
+behaviour. Known deliberate differences and limits:
 
 * **Help viewer text** is nanomd's own concise rewrite (the same layout,
   scrolling keys, title bar and close keys as nano), rather than a copy of
@@ -376,19 +415,23 @@ deliberate differences and limits:
   POSIX-Extended translation (`\<`/`\>`, bracket backslashes, character
   classes). Backreferences/look-around, which POSIX ERE does not have either,
   are not supported.
-* **Linter**: the first diagnostic is jumped to and shown; cycling through
-  multiple linter messages is not implemented. The formatter pipes the whole
-  buffer through the configured command.
+* **Linter**: runs the configured linter and enters nano's linter menu with
+  previous/next message cycling. Messages referencing other files are not
+  opened automatically. The formatter pipes the whole buffer through the
+  configured command.
 * **File browser**: navigation, metadata, grid layout, Go To Directory and
   selection follow nano; complex sorting/locale edge cases and in-browser
   incremental search may differ slightly from nano.
-* **\*_history / job control / mouse shortcut clicks**: history and position
-  files are nano-compatible; `^T^Z` suspends through SIGTSTP; mouse clicks on
-  the two bottom shortcut lines are not implemented (editing clicks, wheel,
-  double-click mark are).
-* `--magic` is accepted but, like the reference build, libmagic detection is
-  not compiled in. `--rawsequences` / `--rebinddelete` are accepted for CLI
-  compatibility; modern terminals and crossterm handle those keys already.
+* **History/job control/mouse**: history, position and anchor files follow
+  nano's `~/.nano` (if present) or `$XDG_DATA_HOME/nano` / `~/.local/share/nano`
+  convention; `^T^Z` suspends through SIGTSTP; editing clicks, wheel,
+  double-click mark and indicator scrollbar clicks work, while clicks on the
+  two bottom shortcut lines are not implemented.
+* **Emergency `.save` files** on fatal signals/crashes are not written;
+  normal atomic saves, backups and lock files are implemented.
+* `--magic` is not accepted, matching a `--disable-libmagic` reference build.
+  `--rawsequences` / `--rebinddelete` are accepted for CLI compatibility;
+  modern terminals and crossterm handle those keys already.
 * Restricted mode disallows writing outside the named files and disables
   spell/linter/formatter/execute guards where implemented; it is a usability
   guard, not a security sandbox.
@@ -399,5 +442,5 @@ GPL-3.0-or-later for the TUI/core. GNU nano is a GNU Project program; this
 repository is an independent reimplementation and is not affiliated with or
 endorsed by the GNU Project. The bundled `assets/nano_help.txt` and
 `assets/nano_version.txt` are compatibility strings matching the CLI output of
-nano 7.2. The GUI frontend under `gui/` is distributed under the MIT license
+nano 9.4. The GUI frontend under `gui/` is distributed under the MIT license
 (`gui/LICENSE`, Copyright (c) 2026 NanoMD Dev Team).

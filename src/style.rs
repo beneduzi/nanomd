@@ -105,6 +105,7 @@ impl Style {
 pub struct InterfaceColors {
     pub title: Style,
     pub number: Style,
+    pub arrow: Style,
     pub stripe: Style,
     pub scroller: Style,
     pub selected: Style,
@@ -124,6 +125,7 @@ impl Default for InterfaceColors {
         Self {
             title: reverse,
             number: reverse,
+            arrow: reverse,
             stripe: Style::new().bg(Color::Ansi(3)),
             scroller: reverse,
             selected: reverse,
@@ -147,6 +149,7 @@ impl InterfaceColors {
         self.key = bold;
         self.function = bold;
         self.number = bold;
+        self.arrow = bold;
         self.selected = bold;
         self.scroller = bold;
     }

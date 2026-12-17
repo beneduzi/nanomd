@@ -15,6 +15,7 @@ pub struct Settings {
     pub brackets: String,
     pub breaklonglines: bool,
     pub casesensitive: bool,
+    pub colonparsing: bool,
     pub constantshow: bool,
     pub cutfromcursor: bool,
     pub emptyline: bool,
@@ -30,6 +31,7 @@ pub struct Settings {
     pub minibar: bool,
     pub mouse: bool,
     pub multibuffer: bool,
+    pub modernbindings: bool,
     pub noconvert: bool,
     pub nohelp: bool,
     pub nonewlines: bool,
@@ -45,6 +47,7 @@ pub struct Settings {
     pub showcursor: bool,
     pub smarthome: bool,
     pub softwrap: bool,
+    pub solosidescroll: bool,
     pub speller: String,
     pub stateflags: bool,
     pub tabsize: usize,
@@ -53,6 +56,7 @@ pub struct Settings {
     pub unix: bool,
     pub view: bool,
     pub whitespace: String,
+    pub whitespacedisplay: bool,
     pub wordbounds: bool,
     pub wordchars: String,
     pub zap: bool,
@@ -80,6 +84,7 @@ impl Default for Settings {
             brackets: "\"')>]}".to_string(),
             breaklonglines: false,
             casesensitive: false,
+            colonparsing: false,
             constantshow: false,
             cutfromcursor: false,
             emptyline: false,
@@ -95,6 +100,7 @@ impl Default for Settings {
             minibar: false,
             mouse: false,
             multibuffer: false,
+            modernbindings: false,
             noconvert: false,
             nohelp: false,
             nonewlines: false,
@@ -110,6 +116,7 @@ impl Default for Settings {
             showcursor: false,
             smarthome: false,
             softwrap: false,
+            solosidescroll: false,
             speller,
             stateflags: false,
             tabsize: 8,
@@ -118,6 +125,7 @@ impl Default for Settings {
             unix: false,
             view: false,
             whitespace: "»·".to_string(),
+            whitespacedisplay: false,
             wordbounds: false,
             wordchars: String::new(),
             zap: false,
@@ -153,6 +161,7 @@ pub fn apply_set(s: &mut Settings, name: &str, arg: Option<&str>) -> Result<(), 
         "brackets" => s.brackets = req(arg)?,
         "breaklonglines" => s.breaklonglines = true,
         "casesensitive" => s.casesensitive = true,
+        "colonparsing" => s.colonparsing = true,
         "constantshow" => s.constantshow = true,
         "cutfromcursor" => s.cutfromcursor = true,
         "emptyline" => s.emptyline = true,
@@ -170,7 +179,8 @@ pub fn apply_set(s: &mut Settings, name: &str, arg: Option<&str>) -> Result<(), 
         "matchbrackets" => s.matchbrackets = req(arg)?,
         "minibar" => s.minibar = true,
         "mouse" => s.mouse = true,
-        "multibuffer" => s.multibuffer = true,
+        "multibuffer" | "newbuffer" => s.multibuffer = true,
+        "modernbindings" => s.modernbindings = true,
         "noconvert" => s.noconvert = true,
         "nohelp" => s.nohelp = true,
         "nonewlines" => s.nonewlines = true,
@@ -190,6 +200,7 @@ pub fn apply_set(s: &mut Settings, name: &str, arg: Option<&str>) -> Result<(), 
         "showcursor" => s.showcursor = true,
         "smarthome" => s.smarthome = true,
         "softwrap" => s.softwrap = true,
+        "solosidescroll" => s.solosidescroll = true,
         "speller" => s.speller = req(arg)?,
         "stateflags" => s.stateflags = true,
         "tabsize" => s.tabsize = int(arg)?.clamp(1, 1000) as usize,
@@ -198,6 +209,7 @@ pub fn apply_set(s: &mut Settings, name: &str, arg: Option<&str>) -> Result<(), 
         "unix" => s.unix = true,
         "view" => s.view = true,
         "whitespace" => s.whitespace = req(arg)?,
+        "whitespacedisplay" => s.whitespacedisplay = true,
         "wordbounds" => s.wordbounds = true,
         "wordchars" => s.wordchars = req(arg)?,
         "zap" => s.zap = true,
@@ -214,6 +226,7 @@ pub fn apply_set(s: &mut Settings, name: &str, arg: Option<&str>) -> Result<(), 
         "promptcolor" => s.colors.prompt = Some(parse_interface_style(&req(arg)?)?),
         "statuscolor" => s.colors.status = parse_interface_style(&req(arg)?)?,
         "errorcolor" => s.colors.error = parse_interface_style(&req(arg)?)?,
+        "arrowcolor" => s.colors.arrow = parse_interface_style(&req(arg)?)?,
         "keycolor" => s.colors.key = parse_interface_style(&req(arg)?)?,
         "functioncolor" => s.colors.function = parse_interface_style(&req(arg)?)?,
         // Command-line-only switches accepted for completeness.
@@ -235,6 +248,7 @@ pub fn apply_unset(s: &mut Settings, name: &str) -> Result<(), String> {
         "bookstyle" => s.bookstyle = false,
         "breaklonglines" => s.breaklonglines = false,
         "casesensitive" => s.casesensitive = false,
+        "colonparsing" => s.colonparsing = false,
         "constantshow" => s.constantshow = false,
         "cutfromcursor" => s.cutfromcursor = false,
         "emptyline" => s.emptyline = false,
@@ -246,7 +260,8 @@ pub fn apply_unset(s: &mut Settings, name: &str) -> Result<(), String> {
         "magic" => s.magic = false,
         "minibar" => s.minibar = false,
         "mouse" => s.mouse = false,
-        "multibuffer" => s.multibuffer = false,
+        "multibuffer" | "newbuffer" => s.multibuffer = false,
+        "modernbindings" => s.modernbindings = false,
         "noconvert" => s.noconvert = false,
         "nohelp" => s.nohelp = false,
         "nonewlines" => s.nonewlines = false,
@@ -261,11 +276,13 @@ pub fn apply_unset(s: &mut Settings, name: &str) -> Result<(), String> {
         "showcursor" => s.showcursor = false,
         "smarthome" => s.smarthome = false,
         "softwrap" => s.softwrap = false,
+        "solosidescroll" => s.solosidescroll = false,
         "stateflags" => s.stateflags = false,
         "tabstospaces" => s.tabstospaces = false,
         "trimblanks" => s.trimblanks = false,
         "unix" => s.unix = false,
         "view" => s.view = false,
+        "whitespacedisplay" => s.whitespacedisplay = false,
         "wordbounds" => s.wordbounds = false,
         "zap" => s.zap = false,
         "zero" => s.zero = false,
@@ -303,14 +320,15 @@ fn color_index(name: &str) -> Result<(u8, bool, bool), String> {
     };
     if let Some(hex) = base.strip_prefix('#') {
         if hex.len() == 3 && hex.chars().all(|c| c.is_ascii_hexdigit()) && !vivid {
-            let r = u8::from_str_radix(&hex[0..1], 16).unwrap_or(0) * 17;
-            let g = u8::from_str_radix(&hex[1..2], 16).unwrap_or(0) * 17;
-            let b = u8::from_str_radix(&hex[2..3], 16).unwrap_or(0) * 17;
-            // nearest xterm index (rough 6x6x6 cube mapping)
-            let qi = |v: u8| -> u8 {
-                if v < 48 { 0 } else if v < 114 { 1 } else { ((v as u16 - 35) / 40).min(5) as u8 }
-            };
-            return Ok((16 + 36 * qi(r) + 6 * qi(g) + qi(b), false, false));
+            let level: [u8; 16] = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5];
+            let gray: [u8; 14] = [1, 2, 3, 4, 5, 6, 7, 9, 11, 13, 15, 18, 21, 23];
+            let r = u8::from_str_radix(&hex[0..1], 16).unwrap_or(0) as usize;
+            let g = u8::from_str_radix(&hex[1..2], 16).unwrap_or(0) as usize;
+            let b = u8::from_str_radix(&hex[2..3], 16).unwrap_or(0) as usize;
+            if r == g && g == b && r > 0 && r < 15 {
+                return Ok((232 + gray[r - 1], false, false));
+            }
+            return Ok((16 + 36 * level[r] + 6 * level[g] + level[b], false, false));
         }
         return Err(format!("Color \"{}\" not understood", name));
     }
@@ -406,12 +424,19 @@ pub fn parse_interface_style(spec: &str) -> Result<Style, String> {
 /// Convert default reverse-video chrome to bold when `set boldtext` is active,
 /// leaving any explicitly configured colours alone.
 pub fn finalize(s: &mut Settings) {
+    if s.modernbindings {
+        s.preserve = false;
+    }
+    if s.zero {
+        s.nohelp = true;
+    }
     if s.boldtext {
         let reverse = Style::new().reverse();
         let bold = Style::new().bold();
         for st in [
             &mut s.colors.title,
             &mut s.colors.number,
+            &mut s.colors.arrow,
             &mut s.colors.scroller,
             &mut s.colors.selected,
             &mut s.colors.status,

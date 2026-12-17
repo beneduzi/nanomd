@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""PTY/tmux parity tests: drives GNU nano 7.2 and nanomd with identical keys
+"""PTY/tmux parity tests: drives GNU nano 9.4 and nanomd with identical keys
 and compares the resulting terminal screens line by line.
 
 Run:  python3 tests/parity_tmux.py [scenario-name-substring]
-Requires: tmux and the system `nano` (7.2).
+Requires: tmux and a GNU nano 9.4+ reference binary.  Set NANOMD_PARITY_NANO
+(for example "/path/to/nano-9.4 --ignorercfiles") or install `nano9.4`.
 """
 import difflib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +16,33 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NANOMD = os.path.join(ROOT, "target", "debug", "nanomd")
-NANO = os.environ.get("NANOMD_PARITY_NANO", "nano --ignorercfiles")
+
+
+def find_reference_nano():
+    configured = os.environ.get("NANOMD_PARITY_NANO")
+    if configured:
+        return configured
+    candidates = [
+        os.path.expanduser("~/.local/bin/nano9.4"),
+        shutil.which("nano9.4"),
+        shutil.which("nano94"),
+        "/tmp/opencode/nano94/bin/nano",
+        shutil.which("nano"),
+    ]
+    for path in candidates:
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=5).stdout
+        except Exception:
+            continue
+        m = re.search(r"version (\d+)\.(\d+)", out)
+        if m and (int(m.group(1)), int(m.group(2))) >= (9, 4):
+            return f"{path} --ignorercfiles"
+    return None
+
+
+NANO = find_reference_nano()
 NANOMD_CMD = f"{NANOMD} -I"
 SESS = "nanomd_parity"
 
@@ -172,12 +200,60 @@ scenario("opt_hard_wrap_trim", {"f.txt": ""}, [T("alpha "), S(0.12), T("beta "),
 scenario("opt_jumpyscroll", {"f.txt": "\n".join(str(i) for i in range(1, 30)) + "\n"}, [K("Next")], args="-j")
 
 
+# ---- GNU nano 8.0 - 9.4 features ----
+scenario("search_fwd_default", {"f.txt": BASE}, [K("C-f"), T("beta"), K("Enter")])
+scenario("search_bwd_default", {"f.txt": BASE}, [K("C-e"), K("C-b"), T("alpha"), K("Enter")])
+scenario("findnext_findprev", {"f.txt": BASE}, [K("C-f"), T("alpha"), K("Enter"), K("M-f"), K("M-b")])
+scenario("goto_rel_plus", {"f.txt": BASE}, [K("M-g"), T("++2"), K("Enter")])
+scenario("goto_rel_minus", {"f.txt": BASE}, [K("M-g"), T("-"), T("-"), T("2"), K("Enter")])
+scenario("goto_cancel_empty", {"f.txt": BASE}, [K("M-g"), K("Enter")])
+scenario("goto_invalid", {"f.txt": BASE}, [K("M-g"), T("x"), K("Enter")])
+scenario("goto_para_jump", {"f.txt": "one\n\ntwo\nthree\n"}, [K("M-g"), K("C-w")])
+scenario("goto_para_end", {"f.txt": "one\n\ntwo\nthree\n"}, [K("M-g"), K("C-o")])
+scenario("goto_last_key", {"f.txt": BASE}, [K("M-g"), K("C-v")])
+scenario("search_goto_flip", {"f.txt": BASE}, [K("C-f"), T("2"), K("C-t")])
+scenario("goto_search_flip", {"f.txt": BASE}, [K("M-g"), T("beta"), K("C-t")])
+scenario("anchors_new_bindings", {"f.txt": BASE}, [K('M-"'), K("Down"), K('M-"'), K("Up"), K("M-'")])
+scenario("top_bottom_row", {"f.txt": "\n".join(f"line{i}" for i in range(1, 30)) + "\n"}, [K("M-End"), K("M-Home")])
+scenario("cycle_viewport", {"f.txt": "\n".join(f"line{i}" for i in range(1, 30)) + "\n"}, [K("Down")] * 10 + [K("M-%"), K("M-%"), K("M-%")])
+scenario("center_key", {"f.txt": "\n".join(f"line{i}" for i in range(1, 30)) + "\n"}, [K("Down")] * 10 + [K("C-l")])
+scenario("cut_chain_toggle", {"f.txt": "one\ntwo\nthree\n"}, [K("C-k"), K("M-i"), K("C-k")])
+scenario("macro_cancel_immediate", {"f.txt": "alpha\n"}, [K("M-:"), T("X"), K("M-:"), K("M-:"), K("M-:"), K("M-;")])
+scenario("macro_run_while_recording", {"f.txt": "alpha\n"}, [K("M-:"), T("X"), K("M-;")])
+scenario("execute_pipepipe_true", {"f.txt": "hello\n"}, [K("C-t"), T("|| true"), K("Enter")])
+scenario("execute_read_flip", {"f.txt": "hello\n"}, [K("C-r"), K("C-x")])
+scenario("replace_ctrl_keys", {"f.txt": "alpha beta alpha\n"}, [K("C-\\"), T("alpha"), K("Enter"), T("X"), K("Enter"), K("C-y"), K("C-a")])
+scenario("modern_main_footer", {"f.txt": BASE}, [K("Down")], args="-/")
+scenario("modern_search", {"f.txt": BASE}, [K("C-f"), T("alpha"), K("Enter"), K("C-g")], args="-/")
+scenario("modern_cut_paste", {"f.txt": "one\ntwo\n"}, [K("C-x"), K("C-v")], args="-/")
+scenario("modern_undo_redo", {"f.txt": "one\n"}, [T("X"), K("C-z"), K("C-y")], args="-/")
+scenario("modern_search_back", {"f.txt": BASE}, [K("C-b"), T("beta"), K("Enter")], args="-/")
+scenario("modern_execute_flip", {"f.txt": "hello\n"}, [K("C-e"), K("C-x")], args="-/")
+scenario("modern_help_close", {"f.txt": BASE}, [K("C-h"), K("C-h")], args="-/")
+LONG_TEXT = "ABCDEFGHIJ" * 12 + "\nshort line\n" + "0123456789" * 12 + "\n"
+scenario("scroll_horizontal", {"f.txt": LONG_TEXT}, [K("End"), K("M-<"), K("M->")])
+scenario("scroll_horizontal_right79", {"f.txt": LONG_TEXT}, [K("Right")] * 79)
+scenario("solosidescroll_opt", {"f.txt": LONG_TEXT}, [K("End")], args="-1")
+scenario("solosidescroll_second_line", {"f.txt": LONG_TEXT}, [K("Down"), K("End")], args="-1")
+scenario("search_snug_left", {"f.txt": LONG_TEXT}, [K("End"), K("C-f"), T("H"), K("Enter")])
+scenario("scroll_not_possible_softwrap", {"f.txt": LONG_TEXT}, [K("M-<")], args="-S")
+scenario("scroll_not_possible_solo", {"f.txt": LONG_TEXT}, [K("M-<")], args="-1")
+scenario("whitespace_option", {"f.txt": "a\tb\n"}, [], args="--whitespace")
+scenario("newbuffer_option_read", {"f.txt": "alpha\n", "g.txt": "gamma\n"}, [K("C-r"), T("g.txt"), K("Enter")], args="--newbuffer")
+scenario("colonparsing_option", {"f.txt": BASE}, [], args="-@", target="f.txt:2")
+scenario("bom_status", {"f.txt": "\ufeffhello\nsecond\n"}, [])
+scenario("minibar_long_name", {"a_very_long_filename_that_should_be_clipped_by_the_mini_bar_when_shown.md": "alpha\nbeta\n"}, [K("Down")], args="--minibar", target="a_very_long_filename_that_should_be_clipped_by_the_mini_bar_when_shown.md")
+scenario("minibar_long_name_const", {"a_very_long_filename_that_should_be_clipped_by_the_mini_bar_when_shown.md": "alpha\nbeta\n"}, [K("Down")], args="--minibar -c", target="a_very_long_filename_that_should_be_clipped_by_the_mini_bar_when_shown.md")
+
 def main():
     if not os.path.exists(NANOMD):
         print(f"missing {NANOMD}; run cargo build first")
         return 2
     if shutil.which("tmux") is None:
         print("tmux is required")
+        return 2
+    if NANO is None:
+        print("A GNU nano 9.4+ reference binary is required; set NANOMD_PARITY_NANO or install nano9.4")
         return 2
     filt = sys.argv[1] if len(sys.argv) > 1 else ""
     passed = failed = 0

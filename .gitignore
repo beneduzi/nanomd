@@ -8,3 +8,4 @@ nano.save
 /gui/src-tauri/target
 /gui/src-tauri/Cargo.lock
 /gui/node_modules
+__pycache__/

@@ -16,11 +16,11 @@ package.
 |---|---|
 | `style.rs` | Shared `Color`/`Style`/`InterfaceColors`. |
 | `settings.rs` | All nano runtime options, defaults, `set`/`unset` application, colour parsing. |
-| `options.rs` | nano 7.2 command-line parser (`Cli`, `FileArg`, help/version text). |
+| `options.rs` | nano 9.4 command-line parser (`Cli`, `FileArg`, help/version text). |
 | `config.rs` | `.nanorc` parser and loader; syntax definitions, bindings, includes. |
 | `syntax.rs` | Syntax matching and per-character highlighting from `ColorRule`s. |
 | `document.rs` | Pure editing model: lines, cursor, marks, cutbuffer, undo/redo, motions, search/replace helpers, justify, indent/comment, anchors, file-format conversion. |
-| `keys.rs` | Canonical key chords, default nano 7.2 key map, action names for `bind`/`unbind`. |
+| `keys.rs` | Canonical key chords, default nano 9.4 key map (classic and modern), action names for `bind`/`unbind`. |
 | `ui.rs` | Cell grid, diff renderer, nano chrome, preview/editor paint helpers. |
 | `preview.rs` | Shared preview data model (`Line`, `Span`, `ImageBlock`, `PreviewRow`, `PreviewConfig`). |
 | `image_render.rs` | Image decode/rasterise/resize, half-block fallback, Kitty/iTerm2/Sixel emitters, protocol detection. |
@@ -32,7 +32,7 @@ package.
 | `main.rs` | CLI entry, config load, terminal setup/teardown, exit codes. |
 | `gui/src/` | Tauri GUI frontend (vanilla ES modules + CSS + vendored marked/KaTeX/Mermaid). |
 | `gui/src-tauri/` | `nanomd-gui` Tauri backend crate; its commands use the root `nanomd` core (e.g. `options::parse_cli`). |
-| `tests/*.py` | tmux PTY parity tests against GNU nano 7.2, preview and feature suites. |
+| `tests/*.py` | tmux PTY parity tests against GNU nano 9.4, preview and feature suites. |
 
 ## Data flow
 

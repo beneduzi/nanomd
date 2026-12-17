@@ -10,7 +10,7 @@ When a filename is '-', nano reads data from standard input.
  -C <dir>       --backupdir=<dir>       Directory for saving unique backup files
  -D             --boldtext              Use bold instead of reverse video text
  -E             --tabstospaces          Convert typed tabs to spaces
- -F             --multibuffer           Read a file into a new buffer by default
+ -F             --newbuffer             Read a file into a new buffer by default
  -G             --locking               Use (vim-style) lock files
  -H             --historylog            Save & reload old search/replace strings
  -I             --ignorercfiles         Don't look at nanorc files
@@ -18,7 +18,7 @@ When a filename is '-', nano reads data from standard input.
  -K             --rawsequences          Fix numeric keypad key confusion problem
  -L             --nonewlines            Don't add an automatic newline
  -M             --trimblanks            Trim tail spaces when hard-wrapping
- -N             --noconvert             Don't convert files from DOS/Mac format
+ -N             --noconvert             Don't convert files from DOS format
  -O             --bookstyle             Leading whitespace means new paragraph
  -P             --positionlog           Save & restore position of the cursor
  -Q <regex>     --quotestr=<regex>      Regular expression to match quoting
@@ -45,7 +45,7 @@ When a filename is '-', nano reads data from standard input.
  -l             --linenumbers           Show line numbers in front of the text
  -m             --mouse                 Enable the use of the mouse
  -n             --noread                Do not read the file (only write it)
- -o <dir>       --operatingdir=<dir>    Set operating directory
+ -o <dir>       --operatingdir=<dir>    Stay within this directory
  -p             --preserve              Preserve XON (^Q) and XOFF (^S) keys
  -q             --indicator             Show a position+portion indicator
  -r <number>    --fill=<number>         Set width for hard-wrap and justify
@@ -56,6 +56,10 @@ When a filename is '-', nano reads data from standard input.
  -w             --nowrap                Don't hard-wrap long lines [default]
  -x             --nohelp                Don't show the two help lines
  -y             --afterends             Make Ctrl+Right stop at word ends
+ -z             --listsyntaxes          List the names of available syntaxes
+ -@             --colonparsing          Accept 'filename:linenumber' notation
  -%             --stateflags            Show some states on the title bar
  -_             --minibar               Show a feedback bar at the bottom
  -0             --zero                  Hide all bars, use whole terminal
+ -1             --solosidescroll        Scroll only the current line sideways
+ -/             --modernbindings        Use better-known key bindings

@@ -7,6 +7,7 @@ pub enum CliAction {
     Run,
     Help,
     Version,
+    ListSyntaxes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,6 +74,7 @@ fn long_opt(name: &str) -> Option<(&'static str, bool)> {
         "boldtext" => ("boldtext", false),
         "tabstospaces" => ("tabstospaces", false),
         "multibuffer" => ("multibuffer", false),
+        "newbuffer" => ("multibuffer", false),
         "locking" => ("locking", false),
         "historylog" => ("historylog", false),
         "ignorercfiles" => ("ignorercfiles", false),
@@ -121,6 +123,11 @@ fn long_opt(name: &str) -> Option<(&'static str, bool)> {
         "stateflags" => ("stateflags", false),
         "minibar" => ("minibar", false),
         "zero" => ("zero", false),
+        "listsyntaxes" => ("listsyntaxes", false),
+        "colonparsing" => ("colonparsing", false),
+        "solosidescroll" => ("solosidescroll", false),
+        "modernbindings" => ("modernbindings", false),
+        "whitespacedisplay" | "whitespace" => ("whitespacedisplay", false),
         _ => return None,
     })
 }
@@ -181,6 +188,10 @@ fn short_opt(c: char) -> Option<(&'static str, bool)> {
         '%' => ("stateflags", false),
         '_' => ("minibar", false),
         '0' => ("zero", false),
+        'z' => ("listsyntaxes", false),
+        '@' => ("colonparsing", false),
+        '1' => ("solosidescroll", false),
+        '/' => ("modernbindings", false),
         _ => return None,
     })
 }
@@ -267,6 +278,7 @@ pub fn parse_cli(args: &[String]) -> Result<Cli, String> {
                 cli.show_help = true;
             }
             "version" => cli.action = CliAction::Version,
+            "listsyntaxes" => cli.action = CliAction::ListSyntaxes,
             "ignorercfiles" => cli.ignorercfiles = true,
             "rcfile" => cli.rcfile = Some(PathBuf::from(value.clone().unwrap_or_default())),
             "syntax" => cli.syntax_override = value.clone(),
@@ -442,6 +454,6 @@ mod tests {
     #[test]
     fn text_matches_nano() {
         assert!(help_text().contains("--smarthome"));
-        assert!(version_text().contains("GNU nano, version 7.2"));
+        assert!(version_text().contains("GNU nano, version 9.4"));
     }
 }

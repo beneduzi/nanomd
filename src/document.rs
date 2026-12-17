@@ -12,7 +12,6 @@ pub struct Pos {
 pub enum FileFormat {
     Unix,
     Dos,
-    Mac,
 }
 
 #[derive(Debug, Clone)]
@@ -140,8 +139,6 @@ impl Document {
             (raw, default_format)
         } else if raw.contains("\r\n") {
             (raw.replace("\r\n", "\n"), FileFormat::Dos)
-        } else if raw.contains('\r') {
-            (raw.replace('\r', "\n"), FileFormat::Mac)
         } else {
             (raw, default_format)
         };
@@ -168,7 +165,6 @@ impl Document {
         let out = match self.format {
             FileFormat::Unix => joined,
             FileFormat::Dos => joined.replace('\n', "\r\n"),
-            FileFormat::Mac => joined.replace('\n', "\r"),
         };
         out.into_bytes()
     }
@@ -1803,7 +1799,8 @@ mod tests {
         assert_eq!(d.lines, vec!["a", "b", ""]);
         assert_eq!(String::from_utf8(d.render_bytes()).unwrap(), "a\r\nb\r\n");
         let d = Document::from_content(b"a\rb\r", "x".into(), false, FileFormat::Unix);
-        assert_eq!(d.format, FileFormat::Mac);
+        assert_eq!(d.format, FileFormat::Unix);
+        assert_eq!(d.lines, vec!["a\rb\r"]);
         assert_eq!(String::from_utf8(d.render_bytes()).unwrap(), "a\rb\r");
         let d = doc("a\nb");
         assert_eq!(d.lines, vec!["a", "b"]);

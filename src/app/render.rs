@@ -24,7 +24,7 @@ pub(super) struct VisRow {
 const MAIN_HELP_1: &[(&str, &str)] = &[
     ("^G", "Help"),
     ("^O", "Write Out"),
-    ("^W", "Where Is"),
+    ("^F", "Where Is"),
     ("^K", "Cut"),
     ("^T", "Execute"),
     ("^C", "Location"),
@@ -41,16 +41,16 @@ const MAIN_HELP_2: &[(&str, &str)] = &[
 ];
 const HELP_HELP_1: &[(&str, &str)] = &[
     ("^L", "Refresh"),
-    ("^W", "Where Is"),
-    ("M-Q", "Previous"),
+    ("^F", "Where Is"),
+    ("M-B", "Previous"),
     ("^P", "Prev Line"),
     ("^Y", "Prev Page"),
     ("M-\\", "First Line"),
 ];
 const HELP_HELP_2: &[(&str, &str)] = &[
     ("^X", "Close"),
-    ("^Q", "Where Was"),
-    ("M-W", "Next"),
+    ("^B", "Where Was"),
+    ("M-F", "Next"),
     ("^N", "Next Line"),
     ("^V", "Next Page"),
     ("M-/", "Last Line"),
@@ -58,29 +58,28 @@ const HELP_HELP_2: &[(&str, &str)] = &[
 const BROWSER_HELP_1: &[(&str, &str)] = &[
     ("^G", "Help"),
     ("^/", "Go To Dir"),
-    ("^W", "Where Is"),
-    ("M-Q", "Previous"),
-    ("^B", "Back"),
+    ("^F", "Where Is"),
+    ("M-B", "Previous"),
+    ("\u{25c2}", "Back"),
     ("^P", "Prev Line"),
 ];
 const BROWSER_HELP_2: &[(&str, &str)] = &[
     ("^X", "Close"),
     ("^L", "Refresh"),
-    ("^Q", "Where Was"),
-    ("M-W", "Next"),
-    ("^F", "Forward"),
+    ("^B", "Where Was"),
+    ("M-F", "Next"),
+    ("\u{25b8}", "Forward"),
     ("^N", "Next Line"),
 ];
 const SEARCH_HELP_1: &[(&str, &str)] = &[
     ("^G", "Help"),
-    ("M-C", "Case Sens"),
+    ("M-C", "Case sensitive"),
     ("M-B", "Backwards"),
     ("^P", "Older"),
-    ("^T", "Go To Line"),
 ];
 const SEARCH_HELP_2: &[(&str, &str)] = &[
     ("^C", "Cancel"),
-    ("M-R", "Reg.exp."),
+    ("M-R", "Reg.expression"),
     ("^R", "Replace"),
     ("^N", "Newer"),
 ];
@@ -90,11 +89,11 @@ const WRITE_HELP_1: &[(&str, &str)] = &[
     ("^G", "Help"),
     ("M-D", "DOS Format"),
     ("M-A", "Append"),
-    ("M-B", "Backup File"),
+    ("^Q", "Discard buffer"),
 ];
 const WRITE_HELP_2: &[(&str, &str)] = &[
     ("^C", "Cancel"),
-    ("M-M", "Mac Format"),
+    ("M-B", "Backup File"),
     ("M-P", "Prepend"),
     ("^T", "Browse"),
 ];
@@ -102,6 +101,7 @@ const READ_HELP_1: &[(&str, &str)] = &[("^G", "Help"), ("M-F", "New Buffer"), ("
 const READ_HELP_2: &[(&str, &str)] = &[("^C", "Cancel"), ("M-N", "No Conversion"), ("^T", "Browse")];
 const EXEC_HELP_1: &[(&str, &str)] = &[
     ("^G", "Help"),
+    ("^P", "Older"),
     ("M-F", "New Buffer"),
     ("^S", "Spell Check"),
     ("^J", "Full Justify"),
@@ -109,6 +109,7 @@ const EXEC_HELP_1: &[(&str, &str)] = &[
 ];
 const EXEC_HELP_2: &[(&str, &str)] = &[
     ("^C", "Cancel"),
+    ("^N", "Newer"),
     ("M-\\", "Pipe Text"),
     ("^Y", "Linter"),
     ("^O", "Formatter"),
@@ -116,15 +117,93 @@ const EXEC_HELP_2: &[(&str, &str)] = &[
 ];
 const GOTO_HELP_1: &[(&str, &str)] = &[
     ("^G", "Help"),
-    ("^W", "Begin of Paragr."),
+    ("^W", "Start of Paragraph"),
     ("^Y", "First Line"),
-    ("^T", "Go To Text"),
 ];
 const GOTO_HELP_2: &[(&str, &str)] = &[
     ("^C", "Cancel"),
     ("^O", "End of Paragraph"),
     ("^V", "Last Line"),
 ];
+const MODERN_MAIN_HELP_1: &[(&str, &str)] = &[
+    ("^H", "Help"),
+    ("^W", "Write Out"),
+    ("^F", "Where Is"),
+    ("^X", "Cut"),
+    ("^E", "Execute"),
+    ("^P", "Location"),
+    ("^Z", "Undo"),
+];
+const MODERN_MAIN_HELP_2: &[(&str, &str)] = &[
+    ("^Q", "Exit"),
+    ("^O", "Read File"),
+    ("^R", "Replace"),
+    ("^V", "Paste"),
+    ("^J", "Justify"),
+    ("^T", "Go To Line"),
+    ("^Y", "Redo"),
+];
+const MODERN_HELP_HELP_1: &[(&str, &str)] = &[
+    ("^L", "Refresh"),
+    ("^F", "Where Is"),
+    ("^D", "Previous"),
+    ("\u{25b4}", "Prev Line"),
+    ("PgUp", "Prev Page"),
+    ("M-\\", "First Line"),
+];
+const MODERN_HELP_HELP_2: &[(&str, &str)] = &[
+    ("^H", "Close"),
+    ("^B", "Where Was"),
+    ("^G", "Next"),
+    ("\u{25be}", "Next Line"),
+    ("PgDn", "Next Page"),
+    ("M-/", "Last Line"),
+];
+const MODERN_BROWSER_HELP_1: &[(&str, &str)] = &[
+    ("^H", "Help"),
+    ("^/", "Go To Dir"),
+    ("^F", "Where Is"),
+    ("^D", "Previous"),
+    ("\u{25c2}", "Back"),
+    ("\u{25b4}", "Prev Line"),
+];
+const MODERN_BROWSER_HELP_2: &[(&str, &str)] = &[
+    ("^Q", "Close"),
+    ("^L", "Refresh"),
+    ("^B", "Where Was"),
+    ("^G", "Next"),
+    ("\u{25b8}", "Forward"),
+    ("\u{25be}", "Next Line"),
+];
+const MODERN_SEARCH_HELP_1: &[(&str, &str)] = &[
+    ("^H", "Help"),
+    ("M-C", "Case sensitive"),
+    ("M-B", "Backwards"),
+    ("^P", "Older"),
+];
+const MODERN_WRITE_HELP_1: &[(&str, &str)] = &[
+    ("^H", "Help"),
+    ("M-D", "DOS Format"),
+    ("M-A", "Append"),
+    ("^Q", "Discard buffer"),
+];
+const MODERN_READ_HELP_1: &[(&str, &str)] = &[("^H", "Help"), ("M-F", "New Buffer"), ("^X", "Execute Command")];
+const MODERN_EXEC_HELP_1: &[(&str, &str)] = &[
+    ("^H", "Help"),
+    ("^P", "Older"),
+    ("M-F", "New Buffer"),
+    ("^S", "Spell Check"),
+    ("^J", "Full Justify"),
+    ("^V", "Cut Till End"),
+];
+const MODERN_GOTO_HELP_1: &[(&str, &str)] = &[
+    ("^H", "Help"),
+    ("^W", "Start of Paragraph"),
+    ("^Y", "First Line"),
+];
+const MODERN_REPLACEWITH_HELP_1: &[(&str, &str)] = &[("^H", "Help"), ("^P", "Older")];
+const LINTER_HELP_1: &[(&str, &str)] = &[("^G", "Help"), ("^Y", "Previous Linter message")];
+const LINTER_HELP_2: &[(&str, &str)] = &[("^C", "Cancel"), ("^V", "Next Linter message")];
 const PREVIEW_HELP_1: &[(&str, &str)] = &[
     ("M-1", "Back to editor"),
     ("M-2", "Image mode"),
@@ -286,15 +365,15 @@ impl App {
             top_line = vis[target].line;
         }
         self.views[self.current].top_line = top_line;
-        if !self.settings.softwrap {
+        if self.settings.softwrap {
+            self.views[self.current].left_col = 0;
+        } else if !self.settings.solosidescroll {
             let opts = self.edit_opts();
             let cur = self.doc().cursor;
             let disp = self.display_col_up_to(&self.doc().lines[cur.line], cur.col, &opts);
-            let left = self.views[self.current].left_col;
-            let new_left = if disp < left { disp } else if disp >= left + cols { disp + 1 - cols } else { left };
+            let old = self.views[self.current].left_col;
+            let new_left = super::united_page_start(disp, old, cols, self.settings.jumpyscrolling);
             self.views[self.current].left_col = new_left;
-        } else {
-            self.views[self.current].left_col = 0;
         }
     }
 
@@ -322,6 +401,18 @@ impl App {
             Mode::Help(hs) => self.render_help_area(&mut screen, &l, hs),
             Mode::Browser(b) => self.render_browser_area(&mut screen, &l, b),
             _ => self.render_edit_area(&mut screen, &l),
+        }
+        if matches!(mode_snapshot, Mode::Edit) && !self.status_is_error {
+            let doc = self.doc();
+            if doc.cursor.col == 0 {
+                if let Some(line) = doc.lines.get(doc.cursor.line) {
+                    if line.starts_with('\u{feff}') {
+                        self.status = "[ Byte Order Mark ]".into();
+                        self.status_is_error = false;
+                        self.status_ttl = 1;
+                    }
+                }
+            }
         }
         self.paint_status(&mut screen, &l, &mode_snapshot);
         if let Some(hy) = l.help_y {
@@ -360,6 +451,15 @@ impl App {
             screen.put_str(x as u16, y, &text, style, cols as u16);
             return;
         }
+        if let Mode::Linter(_) = mode {
+            let doc = self.doc();
+            let path = if doc.filename.as_os_str().is_empty() { "New Buffer".to_string() } else { doc.filename.to_string_lossy().to_string() };
+            let text = format!("Linting -- {}", path);
+            let tw = display_width(&text);
+            let x = cols.saturating_sub(tw) / 2;
+            screen.put_str(x as u16, y, &fit_width(&text, cols), style, cols as u16);
+            return;
+        }
         let w = |s: &str| display_width(s);
         let doc = self.doc();
         let multi = self.more_than_one && matches!(mode, Mode::Edit | Mode::Preview | Mode::Prompt(_) | Mode::ConfirmReplace(_));
@@ -372,6 +472,10 @@ impl App {
         match mode {
             Mode::Help(_) => {
                 path = "Help".to_string();
+            }
+            Mode::Linter(_) => {
+                prefix = "Linting --";
+                path = if doc.filename.as_os_str().is_empty() { "New Buffer".into() } else { doc.filename.to_string_lossy().to_string() };
             }
             Mode::Browser(b) => {
                 prefix = "DIR:";
@@ -496,7 +600,10 @@ impl App {
             Some(i) => i,
             None => vis.len().saturating_sub(1),
         };
-        let left_col = if self.settings.softwrap { 0 } else { view.left_col };
+        let shared_left = if self.settings.softwrap { 0 } else { view.left_col };
+        let cur_line = self.doc().cursor.line;
+        let cur = self.doc().cursor;
+        let cur_disp = self.display_col_up_to(&self.doc().lines[cur_line], cur.col, &opts);
         let selected = self.doc().selected_range();
         let selected_style = self.settings.colors.selected;
         let number_style = self.settings.colors.number;
@@ -528,10 +635,28 @@ impl App {
             }
             let line = &doc.lines[vr.line];
             let styles = hl.get(vr.line);
+            let left_col = if self.settings.softwrap {
+                0
+            } else if self.settings.solosidescroll {
+                if vr.line == cur_line { super::solo_page_start(cur_disp, cols, false) } else { 0 }
+            } else {
+                shared_left
+            };
             paint_segment(
                 screen, text_x, y, vr.line, line, vr, styles, selected, selected_style, left_col, cols as usize, &opts,
                 show_ws, ws_tab, ws_space, self.settings.softwrap,
             );
+            if !self.settings.softwrap {
+                let total_w = self.display_col_up_to(line, line.len(), &opts);
+                let arrow_style = self.settings.colors.arrow;
+                if left_col > 0 && left_col < total_w && (text_x as usize) < screen.width as usize {
+                    screen.put_str(text_x, y, "<", arrow_style, text_x + 1);
+                }
+                if total_w > left_col + cols as usize {
+                    let mx = text_x + cols as u16 - 1;
+                    if mx < screen.width { screen.put_str(mx, y, ">", arrow_style, mx + 1); }
+                }
+            }
             if stripe > 0 {
                 let sx = text_x as i32 + stripe as i32 - 1 - left_col as i32;
                 if sx >= text_x as i32 && sx < (text_x as i32 + cols as i32) && (sx as u16) < screen.width {
@@ -565,11 +690,18 @@ impl App {
         if ci >= start_idx && ci < start_idx + h {
             let y = l.edit_top + (ci - start_idx) as u16;
             let cur = doc.cursor;
+            let cur_left = if self.settings.softwrap {
+                0
+            } else if self.settings.solosidescroll {
+                super::solo_page_start(cur_disp, cols, false)
+            } else {
+                shared_left
+            };
             let xoff = if self.settings.softwrap {
                 let row_start = vis[ci].start.min(cur.col);
                 display_width(&doc.lines[cur.line][row_start..cur.col])
             } else {
-                self.display_col_up_to(&doc.lines[cur.line], cur.col, &opts).saturating_sub(left_col)
+                self.display_col_up_to(&doc.lines[cur.line], cur.col, &opts).saturating_sub(cur_left)
             };
             let x = (text_x as usize + xoff).min((text_x as usize + cols).saturating_sub(1));
             screen.set_cursor(x as u16, y);
@@ -872,48 +1004,85 @@ impl App {
         let doc = self.doc();
         let opts = self.edit_opts();
         let name = if doc.filename.as_os_str().is_empty() { "(nameless)".to_string() } else { doc.filename.to_string_lossy().to_string() };
-        let pad = if display_width(&name) + 19 > cols { 0 } else { 2 };
-        let mut left = format!("{}{}{}", " ".repeat(pad), name, if doc.modified { " *" } else { "  " });
-        if self.rows_report {
-            left.push_str(&format!(" ({} lines)", doc.lines.len()));
+        let namewidth = display_width(&name);
+        let padding = if namewidth + 19 > cols { 0 } else { 2 };
+        let mut curx = 0usize;
+        if cols > 4 {
+            curx = padding;
+            if namewidth > cols.saturating_sub(2) {
+                curx = screen.put_str(curx as u16, y, "...", style, cols as u16) as usize;
+                let from_col = namewidth + 5 - cols;
+                let tail = slice_display_cols(&name, from_col, cols.saturating_sub(5));
+                curx = screen.put_str(curx as u16, y, &tail, style, cols as u16) as usize;
+            } else {
+                let shown = slice_display_cols(&name, 0, cols.saturating_sub(2));
+                curx = screen.put_str(curx as u16, y, &shown, style, cols as u16) as usize;
+            }
+            let mark = if doc.modified { " *" } else { "  " };
+            curx = screen.put_str(curx as u16, y, mark, style, cols as u16) as usize;
         }
-        let flags = if self.settings.stateflags {
-            format!(
+        let location = format!("{},{}", doc.cursor.line + 1, doc.cursor_display_col(&opts) + 1);
+        let placewidth = display_width(&location);
+        let mut tallywidth = 0usize;
+        if self.rows_report && cols > 35 {
+            let count = doc.lines.len() - if doc.lines.last().map(|l| l.is_empty()).unwrap_or(false) { 1 } else { 0 };
+            let phrase = if doc.format == crate::document::FileFormat::Dos {
+                if count == 1 { format!(" ({} line, DOS)", count) } else { format!(" ({} lines, DOS)", count) }
+            } else if count == 1 {
+                format!(" ({} line)", count)
+            } else {
+                format!(" ({} lines)", count)
+            };
+            let tw = display_width(&phrase);
+            if namewidth + tw + 11 < cols {
+                screen.put_str(curx as u16, y, &phrase, style, cols as u16);
+                tallywidth = tw;
+            }
+        } else if self.more_than_one && cols > 35 {
+            let ranking = format!(" [{}/{}]", self.current + 1, self.buffers.len());
+            let rw = display_width(&ranking);
+            if namewidth + placewidth + rw + 32 < cols {
+                screen.put_str(curx as u16, y, &ranking, style, cols as u16);
+            }
+        }
+        if self.settings.constantshow && namewidth + tallywidth + placewidth + 32 < cols {
+            let x = cols.saturating_sub(27 + placewidth);
+            screen.put_str(x as u16, y, &location, style, cols as u16);
+        }
+        if self.settings.constantshow && namewidth + tallywidth + 28 < cols {
+            let line = &doc.lines[doc.cursor.line];
+            let byte = doc.cursor.col.min(line.len());
+            let cur_ch = line[byte..].chars().next();
+            let hex = match cur_ch {
+                None => {
+                    if doc.cursor.line + 1 < doc.lines.len() { "U+000A".to_string() } else { "  ----".to_string() }
+                }
+                Some(c) => format!("U+{:04X}", c as u32),
+            };
+            let x = cols.saturating_sub(23);
+            screen.put_str(x as u16, y, &hex, style, cols as u16);
+        }
+        if self.settings.stateflags && namewidth + tallywidth + 14 + 2 * padding < cols {
+            let flags = format!(
                 "{}{}{}{}{}",
                 if self.settings.autoindent { 'I' } else { ' ' },
                 if doc.mark.is_some() { 'M' } else { ' ' },
                 if self.settings.breaklonglines { 'L' } else { ' ' },
                 if self.recording { 'R' } else { ' ' },
                 if self.settings.softwrap { 'S' } else { ' ' },
-            )
-        } else {
-            String::new()
-        };
-        let pct = 100 * (doc.cursor.line + 1) / doc.lines.len().max(1);
-        let mut right = String::new();
-        if self.settings.constantshow {
-            let cur_ch = doc.lines[doc.cursor.line][doc.cursor.col.min(doc.lines[doc.cursor.line].len())..].chars().next().unwrap_or('\0');
-            let col = doc.cursor_display_col(&opts) + 1;
-            right.push_str(&format!("{},{} U+{:04X} ", doc.cursor.line + 1, col, cur_ch as u32));
+            );
+            let x = cols.saturating_sub(11 + padding);
+            screen.put_str(x as u16, y, &flags, style, cols as u16);
         }
-        if self.settings.stateflags {
-            right.push_str(&flags);
-            right.push(' ');
+        if doc.anchors.get(doc.cursor.line).copied().unwrap_or(false) && namewidth + 7 < cols {
+            let x = cols.saturating_sub(5 + padding);
+            screen.put_str(x as u16, y, "\u{2020}", style, cols as u16);
         }
-        right.push_str(&format!("{}%", pct));
-        let left = fit_width(&left, cols);
-        screen.put_str(0, y, &left, style, screen.width);
-        let rw = display_width(&right);
-        if rw + 2 < cols {
-            let x = cols.saturating_sub(rw + 2);
-            // Clear a small gap so long filenames don't collide with the right block.
-            let left_trim = tail_fit(left.trim_end(), x.saturating_sub(2));
-            screen.fill_row(y, style);
-            screen.put_str(0, y, &fit_width(&left_trim, x.saturating_sub(1)), style, x as u16);
-            screen.put_str(x as u16, y, &right, style, cols as u16);
-        } else {
-            let t = tail_fit(&right, cols);
-            screen.put_str(0, y, &fit_width(&t, cols), style, screen.width);
+        if namewidth + 6 < cols {
+            let pct = 100 * (doc.cursor.line + 1) / doc.lines.len().max(1);
+            let text = format!("{:3}%", pct);
+            let x = cols.saturating_sub(4 + padding);
+            screen.put_str(x as u16, y, &text, style, cols as u16);
         }
     }
 
@@ -939,29 +1108,33 @@ impl App {
                 return;
             }
         }
+        let modern = self.keymap.is_modern();
         let (row1, row2, per_row, main_style): (&[(&str, &str)], &[(&str, &str)], usize, bool) = match mode {
-            Mode::Help(_) => (HELP_HELP_1, HELP_HELP_2, 6, true),
+            Mode::Help(_) => if modern { (MODERN_HELP_HELP_1, MODERN_HELP_HELP_2, 6, true) } else { (HELP_HELP_1, HELP_HELP_2, 6, true) },
             Mode::Browser(b) => {
                 if b.dir_input.is_some() {
-                    (&[("^G", "Help")][..], &[("^C", "Cancel")][..], 1, false)
+                    if modern { (&[("^H", "Help")][..], &[("^C", "Cancel")][..], 1, false) } else { (&[("^G", "Help")][..], &[("^C", "Cancel")][..], 1, false) }
+                } else if modern {
+                    (MODERN_BROWSER_HELP_1, MODERN_BROWSER_HELP_2, 6, true)
                 } else {
                     (BROWSER_HELP_1, BROWSER_HELP_2, 6, true)
                 }
             }
+            Mode::Linter(_) => (LINTER_HELP_1, LINTER_HELP_2, 2, false),
             Mode::Preview => (PREVIEW_HELP_1, PREVIEW_HELP_2, 4, false),
             Mode::ConfirmReplace(_) => (CONFIRM_REPLACE_HELP_1, CONFIRM_REPLACE_HELP_2, 3, false),
             Mode::Prompt(p) => match &p.kind {
-                PromptKind::WhereIs { .. } => (SEARCH_HELP_1, SEARCH_HELP_2, 5, false),
-                PromptKind::ReplaceWith { .. } => (REPLACEWITH_HELP_1, REPLACEWITH_HELP_2, 2, false),
+                PromptKind::WhereIs { .. } => if modern { (MODERN_SEARCH_HELP_1, SEARCH_HELP_2, 4, false) } else { (SEARCH_HELP_1, SEARCH_HELP_2, 4, false) },
+                PromptKind::ReplaceWith { .. } => if modern { (MODERN_REPLACEWITH_HELP_1, REPLACEWITH_HELP_2, 2, false) } else { (REPLACEWITH_HELP_1, REPLACEWITH_HELP_2, 2, false) },
                 PromptKind::GoToLine { text_mode, .. } => {
-                    if *text_mode { (SEARCH_HELP_1, SEARCH_HELP_2, 5, false) } else { (GOTO_HELP_1, GOTO_HELP_2, 4, false) }
+                    if *text_mode { (SEARCH_HELP_1, SEARCH_HELP_2, 4, false) } else if modern { (MODERN_GOTO_HELP_1, GOTO_HELP_2, 3, false) } else { (GOTO_HELP_1, GOTO_HELP_2, 3, false) }
                 }
-                PromptKind::WriteFile { .. } => (WRITE_HELP_1, WRITE_HELP_2, 4, false),
-                PromptKind::ReadFile { .. } => (READ_HELP_1, READ_HELP_2, 3, false),
-                PromptKind::Execute { .. } => (EXEC_HELP_1, EXEC_HELP_2, 5, false),
-                PromptKind::SaveConfirm { .. } | PromptKind::SaveAsConfirm { .. } => (MAIN_HELP_1, MAIN_HELP_2, 6, true),
+                PromptKind::WriteFile { .. } => if modern { (MODERN_WRITE_HELP_1, WRITE_HELP_2, 4, false) } else { (WRITE_HELP_1, WRITE_HELP_2, 4, false) },
+                PromptKind::ReadFile { .. } => if modern { (MODERN_READ_HELP_1, READ_HELP_2, 3, false) } else { (READ_HELP_1, READ_HELP_2, 3, false) },
+                PromptKind::Execute { .. } => if modern { (MODERN_EXEC_HELP_1, EXEC_HELP_2, 6, false) } else { (EXEC_HELP_1, EXEC_HELP_2, 6, false) },
+                PromptKind::SaveConfirm { .. } | PromptKind::SaveAsConfirm { .. } => if modern { (MODERN_MAIN_HELP_1, MODERN_MAIN_HELP_2, 6, true) } else { (MAIN_HELP_1, MAIN_HELP_2, 6, true) },
             },
-            Mode::Edit => (MAIN_HELP_1, MAIN_HELP_2, 6, true),
+            Mode::Edit => if modern { (MODERN_MAIN_HELP_1, MODERN_MAIN_HELP_2, 6, true) } else { (MAIN_HELP_1, MAIN_HELP_2, 6, true) },
         };
         let step;
         let per_row = if main_style {
@@ -1011,6 +1184,35 @@ fn paint_entry(screen: &mut Screen, y: u16, x: usize, key: &str, label: &str, ma
     if cx < limit {
         let _ = screen.put_str(cx, y, label, func_style, limit);
     }
+}
+
+fn slice_display_cols(s: &str, start_col: usize, span: usize) -> String {
+    let mut out = String::new();
+    let mut col = 0usize;
+    let mut used = 0usize;
+    for g in s.graphemes(true) {
+        let gw = display_width(g);
+        if col + gw <= start_col {
+            col += gw;
+            continue;
+        }
+        if col < start_col {
+            // Started in the middle of a wide grapheme.
+            let remain = col + gw - start_col;
+            if used + remain > span { break; }
+            out.push_str(g);
+            used += remain;
+            col += gw;
+            continue;
+        }
+        if used + gw > span {
+            break;
+        }
+        out.push_str(g);
+        used += gw;
+        col += gw;
+    }
+    out
 }
 
 fn tail_fit(s: &str, width: usize) -> String {
